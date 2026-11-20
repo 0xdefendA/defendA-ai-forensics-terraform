@@ -83,3 +83,14 @@ variable "apparmor_mode" {
     error_message = "Use case-dir, complain or disabled."
   }
 }
+
+variable "session_theme" {
+  description = "Terminal background for dfai in Session Manager shells, dark or light. dfai otherwise queries the terminal, and over Session Manager the late reply can appear as stray characters."
+  type        = string
+  default     = "dark"
+
+  validation {
+    condition     = contains(["dark", "light"], var.session_theme)
+    error_message = "Use dark or light."
+  }
+}

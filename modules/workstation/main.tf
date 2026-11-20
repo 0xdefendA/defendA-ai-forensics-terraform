@@ -146,7 +146,7 @@ resource "aws_ssm_document" "shell" {
     inputs = {
       idleSessionTimeout = tostring(var.session_idle_timeout_minutes)
       shellProfile = {
-        linux = "exec sudo -iu ${var.analyst_user} bash -c 'cd /srv/dfai && exec bash -l'"
+        linux = "exec sudo -iu ${var.analyst_user} bash -c 'cd /srv/dfai && export DFAI_THEME=${var.session_theme} && exec bash -l'"
       }
     }
   })
