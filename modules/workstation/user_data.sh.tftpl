@@ -5,3 +5,16 @@ set -euo pipefail
 
 mkdir -p /srv/dfai/cases
 chown ${analyst_user}: /srv/dfai /srv/dfai/cases
+
+# Forensic tools with AppArmor profiles may only open paths their profile
+# lists, which does not include /srv/dfai. Allow reading case files there and
+# writing output, for every such profile on the AMI. File permissions still
+# keep the evidence in images/ read-only.
+for profile in tshark wireshark dumpcap tcpdump; do
+  if [ -f "/etc/apparmor.d/$profile" ]; then
+    mkdir -p /etc/apparmor.d/local
+    grep -qxF '/srv/dfai/** rwk,' "/etc/apparmor.d/local/$profile" 2>/dev/null \
+      || echo '/srv/dfai/** rwk,' >> "/etc/apparmor.d/local/$profile"
+    apparmor_parser -r "/etc/apparmor.d/$profile" || true
+  fi
+done
