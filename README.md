@@ -18,13 +18,17 @@ When you apply a case module, an SSM command runs on the workstation that:
 
 1. Formats the case volume the first time, and mounts it at `/srv/dfai/cases/<case>`.
 2. Creates the layout the dfai agents use: `images/`, `docs/`, `docs/missions/` and `scratch/`.
-3. Takes in the evidence from `s3://<bucket>/<case>/evidence/`:
+3. Takes in the evidence from `s3://<bucket>/<case>/evidence/` as batch 001:
    - `copy` (the default): copies the evidence into `images/` and removes write permission from it.
    - `mount`: mounts the prefix read-only on `images/` with Mountpoint for Amazon S3, for evidence too large to copy. The `mount-s3` command must be installed on the AMI.
 4. Records chain-of-custody files in `docs/`:
-   - `evidence_s3_listing.json`: the S3 object listing, with ETags, sizes and timestamps
-   - `evidence_hashes.txt`: SHA-256 hashes of every evidence file
-   - `evidence_intake.md`: the source, method, time, instance and volume
+   - `evidence_intake.md`: one section per batch, with the time, instance, new files and any objects that changed in S3
+   - `evidence_hashes.txt`: SHA-256 hashes of every evidence file, appended batch by batch
+   - `evidence_s3_listing-<batch>.json`: the S3 object listing at each batch, with ETags, sizes and timestamps
+   - `evidence_manifest.tsv`: each object taken in, with its ETag, size and batch
+   - `evidence_changed.tsv`: objects that changed in S3 after intake
+
+Files taken in are never overwritten. If an object changes in S3 after intake, the next batch reports it as changed and keeps the copy on the volume as it was.
 
 The workstation role can read the case's evidence prefix and write to its reports prefix (`s3://<bucket>/<case>/reports/`). It cannot read other cases' prefixes.
 
@@ -72,11 +76,14 @@ Run `dfai` from `/srv/dfai`, because the agents look for `cases/` below the work
   ```
 
   Optional settings per case: `evidence_prefix` (default `<case>/evidence/`), `intake_mode` (`copy` or `mount`), `hash_evidence` and `final_snapshot` (both default `true`). Keep a case's `device_name` unchanged while it is open, since changing it reattaches the volume.
-- **Take in evidence uploaded later:**
+- **Take in new evidence during a case:** upload it under the case's evidence prefix, then run the case's `intake` command from `terraform output cases`:
 
   ```bash
+  aws s3 cp new-image.E01 s3://<bucket>/<case>/evidence/
   aws ssm send-command --document-name dfai-case-<case>-setup --instance-ids <instance_id>
   ```
+
+  Only objects not yet taken in are copied, as the next numbered batch. Tell the case lead about the new batch, or have it read `docs/evidence_intake.md`.
 
 - **Close a case:** start the workstation if it is stopped, remove the case from `cases`, and run `terraform apply`. Terraform unmounts the volume, takes a final snapshot (unless `final_snapshot = false`) and deletes the volume. The evidence in S3 is not touched.
 - **Grow a case volume:** raise its `volume_size_gb` and apply, then run `sudo xfs_growfs /srv/dfai/cases/<case>` on the workstation.

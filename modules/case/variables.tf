@@ -92,7 +92,7 @@ variable "intake_mode" {
 }
 
 variable "hash_evidence" {
-  description = "Write SHA-256 hashes of the evidence to docs/evidence_hashes.txt at intake. In mount mode this reads every object once from S3."
+  description = "Append SHA-256 hashes of each intake batch to docs/evidence_hashes.txt. In mount mode this reads each new object once from S3."
   type        = bool
   default     = true
 }

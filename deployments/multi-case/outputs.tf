@@ -1,0 +1,17 @@
+output "connect" {
+  description = "Command that opens a shell on the workstation."
+  value       = "aws ssm start-session --region ${var.region} --target ${module.workstation.instance_id}"
+}
+
+output "cases" {
+  description = "Case directories, evidence locations and volumes."
+  value = {
+    for name, case in module.case : name => {
+      directory = case.case_dir
+      evidence  = case.evidence_uri
+      reports   = case.reports_uri
+      volume    = case.volume_id
+      setup     = case.setup_document
+    }
+  }
+}

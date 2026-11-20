@@ -19,6 +19,6 @@ output "reports_uri" {
 }
 
 output "setup_document" {
-  description = "SSM document that mounts the volume and takes in the evidence. Run it again if the evidence was uploaded after the case was created."
+  description = "SSM document that mounts the volume and takes in the evidence. Run it again to take in evidence added to the prefix later, as a new batch."
   value       = aws_ssm_document.setup.name
 }

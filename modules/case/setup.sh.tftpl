@@ -1,7 +1,9 @@
 #!/bin/bash
 # Mounts the volume for case ${case_name}, creates the dfai case layout and
 # takes in the evidence. Safe to run again: it formats the volume only when
-# it has no filesystem, and copies the evidence only once.
+# it has no filesystem, and each run takes in only the objects added to the
+# evidence prefix since the last run, as a new numbered batch. Files already
+# taken in are never overwritten.
 set -euo pipefail
 
 export AWS_DEFAULT_REGION='${region}'
@@ -39,32 +41,14 @@ mkdir -p "$CASE_DIR/images" "$CASE_DIR/docs/missions" "$CASE_DIR/scratch"
 chown "$ANALYST": "$CASE_DIR" "$CASE_DIR/images"
 chown -R "$ANALYST": "$CASE_DIR/docs" "$CASE_DIR/scratch"
 
-MARKER="$CASE_DIR/docs/.evidence_intake_complete"
-if [ -e "$MARKER" ]; then
-  log "evidence already taken in, see docs/evidence_intake.md"
-  exit 0
-fi
+DOCS="$CASE_DIR/docs"
+MANIFEST="$DOCS/evidence_manifest.tsv"
+HASHES="$DOCS/evidence_hashes.txt"
+INTAKE="$DOCS/evidence_intake.md"
+CHANGES="$DOCS/evidence_changed.tsv"
+touch "$MANIFEST" "$CHANGES"
 
-# The case IAM policy can take a few seconds to reach the instance
-for _ in $(seq 1 12); do
-  aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "$PREFIX" --max-items 1 >/dev/null 2>&1 && break
-  sleep 10
-done
-
-COUNT=$(aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "$PREFIX" --query 'KeyCount' --output text)
-if [ "$COUNT" = "0" ] || [ "$COUNT" = "None" ]; then
-  log "no evidence under s3://$BUCKET/$PREFIX yet. Upload it, then run this document again."
-  exit 0
-fi
-
-aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "$PREFIX" --output json \
-  > "$CASE_DIR/docs/evidence_s3_listing.json"
-
-%{ if intake_mode == "copy" ~}
-log "copying s3://$BUCKET/$PREFIX"
-aws s3 cp "s3://$BUCKET/$PREFIX" "$CASE_DIR/images/" --recursive --only-show-errors
-chmod -R a-w "$CASE_DIR/images"
-%{ else ~}
+%{ if intake_mode == "mount" ~}
 MOUNT_S3=$(command -v mount-s3 || true)
 if [ -z "$MOUNT_S3" ]; then
   log "mount-s3 is not installed. Install Mountpoint for Amazon S3 or use intake_mode = copy."
@@ -96,35 +80,107 @@ for _ in $(seq 1 30); do
   sleep 2
 done
 mountpoint -q "$CASE_DIR/images"
-log "mounted s3://$BUCKET/$PREFIX read-only"
 %{ endif ~}
 
-%{ if hash_evidence ~}
-log "hashing evidence"
-(cd "$CASE_DIR/images" && find . -type f -print0 | sort -z | xargs -0 -r sha256sum) \
-  > "$CASE_DIR/docs/evidence_hashes.txt"
+# The case IAM policy can take a few seconds to reach the instance
+for _ in $(seq 1 12); do
+  aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "$PREFIX" --max-items 1 >/dev/null 2>&1 && break
+  sleep 10
+done
+
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "$PREFIX" --output json > "$WORK/listing.json"
+aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "$PREFIX" \
+  --query 'Contents[].[Key, ETag, Size]' --output text > "$WORK/objects.tsv"
+
+# Sort the listing into new objects and objects that changed since intake
+: > "$WORK/new.tsv"
+: > "$WORK/changed.tsv"
+while IFS=$'\t' read -r KEY ETAG SIZE; do
+  [ -z "$KEY" ] || [ "$KEY" = "None" ] && continue
+  REL="$${KEY#"$PREFIX"}"
+  [ -z "$REL" ] || [ "$${REL: -1}" = "/" ] && continue
+  PREVIOUS=$(awk -F'\t' -v k="$KEY" '$1 == k { print $2 }' "$MANIFEST" | tail -n 1)
+  if [ -z "$PREVIOUS" ]; then
+    printf '%s\t%s\t%s\n' "$KEY" "$ETAG" "$SIZE" >> "$WORK/new.tsv"
+  elif [ "$PREVIOUS" != "$ETAG" ] && ! grep -qF "$(printf '%s\t%s' "$KEY" "$ETAG")" "$CHANGES"; then
+    printf '%s\t%s\t%s\n' "$KEY" "$ETAG" "$PREVIOUS" >> "$WORK/changed.tsv"
+  fi
+done < "$WORK/objects.tsv"
+
+NEW=$(wc -l < "$WORK/new.tsv" | tr -d ' ')
+CHANGED=$(wc -l < "$WORK/changed.tsv" | tr -d ' ')
+if [ "$NEW" = "0" ] && [ "$CHANGED" = "0" ]; then
+  log "no new evidence under s3://$BUCKET/$PREFIX"
+  exit 0
+fi
+
+BATCH=$(printf '%03d' $(( $( (grep -c '^## Batch ' "$INTAKE" 2>/dev/null) || true) + 1 )))
+
+%{ if intake_mode == "copy" ~}
+# Earlier batches left the directories read-only
+find "$CASE_DIR/images" -type d -exec chmod u+w {} +
 %{ endif ~}
+while IFS=$'\t' read -r KEY ETAG SIZE; do
+  REL="$${KEY#"$PREFIX"}"
+  TARGET="$CASE_DIR/images/$REL"
+%{ if intake_mode == "copy" ~}
+  mkdir -p "$(dirname "$TARGET")"
+  aws s3 cp "s3://$BUCKET/$KEY" "$TARGET" --only-show-errors
+  chmod a-w "$TARGET"
+%{ endif ~}
+%{ if hash_evidence ~}
+  (cd "$CASE_DIR/images" && sha256sum "./$REL") >> "$HASHES"
+%{ endif ~}
+  printf '%s\t%s\t%s\t%s\n' "$KEY" "$ETAG" "$SIZE" "$BATCH" >> "$MANIFEST"
+done < "$WORK/new.tsv"
+%{ if intake_mode == "copy" ~}
+find "$CASE_DIR/images" -type d -exec chmod a-w {} +
+%{ endif ~}
+cut -f1,2 "$WORK/changed.tsv" >> "$CHANGES"
+cp "$WORK/listing.json" "$DOCS/evidence_s3_listing-$BATCH.json"
 
 TOKEN=$(curl -sS -X PUT 'http://169.254.169.254/latest/api/token' -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')
 INSTANCE=$(curl -sS -H "X-aws-ec2-metadata-token: $TOKEN" 'http://169.254.169.254/latest/meta-data/instance-id')
-FILES=$(find "$CASE_DIR/images" -type f | wc -l)
-cat > "$CASE_DIR/docs/evidence_intake.md" <<INTAKE_EOF
+if [ ! -e "$INTAKE" ]; then
+  cat > "$INTAKE" <<INTAKE_EOF
 # Evidence intake: ${case_name}
 
-| Field | Value |
-|---|---|
-| Source | s3://$BUCKET/$PREFIX |
-| Method | ${intake_mode} |
-| Completed (UTC) | $(date -u +%Y-%m-%dT%H:%M:%SZ) |
-| Instance | $INSTANCE |
-| Volume | ${volume_id} |
-| Files | $FILES |
-| S3 listing | docs/evidence_s3_listing.json |
-| Hashes | ${hash_evidence ? "docs/evidence_hashes.txt (SHA-256)" : "not computed"} |
+Source: s3://$BUCKET/$PREFIX
+Method: ${intake_mode}
+Volume: ${volume_id}
+
+Each batch lists the objects taken in by one intake run. Files taken in are
+never overwritten. An object that changed in S3 after intake is listed under
+its batch as changed, and the copy on the volume is kept as it was.
 INTAKE_EOF
-chown "$ANALYST": "$CASE_DIR/docs/evidence_intake.md" "$CASE_DIR/docs/evidence_s3_listing.json"
-%{ if hash_evidence ~}
-chown "$ANALYST": "$CASE_DIR/docs/evidence_hashes.txt"
-%{ endif ~}
-touch "$MARKER"
-log "intake complete: $FILES files in $CASE_DIR/images"
+fi
+{
+  echo
+  echo "## Batch $BATCH"
+  echo
+  echo "| Field | Value |"
+  echo "|---|---|"
+  echo "| Completed (UTC) | $(date -u +%Y-%m-%dT%H:%M:%SZ) |"
+  echo "| Instance | $INSTANCE |"
+  echo "| New files | $NEW |"
+  echo "| Changed in S3 since intake | $CHANGED |"
+  echo "| S3 listing | docs/evidence_s3_listing-$BATCH.json |"
+  echo "| Hashes | ${hash_evidence ? "appended to docs/evidence_hashes.txt (SHA-256)" : "not computed"} |"
+  echo
+  if [ "$NEW" != "0" ]; then
+    echo "New files:"
+    echo
+    cut -f1 "$WORK/new.tsv" | sed "s|^$PREFIX|- images/|"
+    echo
+  fi
+  if [ "$CHANGED" != "0" ]; then
+    echo "Changed in S3 since intake, not copied:"
+    echo
+    awk -F'\t' -v p="$PREFIX" '{ k = substr($1, length(p) + 1); print "- images/" k ": ETag " $3 " at intake, now " $2 }' "$WORK/changed.tsv"
+    echo
+  fi
+} >> "$INTAKE"
+chown "$ANALYST": "$DOCS"/evidence_*
+log "batch $BATCH: $NEW new files, $CHANGED changed in S3"
