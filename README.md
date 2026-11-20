@@ -7,7 +7,10 @@ Terraform modules that stand up a defendA SIFT Plus workstation in your AWS acco
 | Module | Created | Contents |
 |---|---|---|
 | `modules/workstation` | Once | The SIFT Plus instance, its IAM role and instance profile, and a security group with no inbound rules |
-| `modules/case` | Once per case | An encrypted gp3 volume, a policy on the workstation role for the case's S3 prefixes, an optional evidence bucket, and SSM documents that mount the volume and take in the evidence |
+| `modules/evidence-bucket` | Once, optional | An S3 bucket for evidence, with versioning, encryption, public access blocked and optional Object Lock. Terraform refuses to delete it. |
+| `modules/case` | Once per case | An encrypted gp3 volume, a policy on the workstation role for the case's S3 prefixes, and SSM documents that mount the volume and take in the evidence |
+
+`examples/multi-case` combines them. Cases are listed in the `cases` variable, so opening and closing cases only changes `terraform.tfvars`.
 
 ## What a case gets
 
@@ -33,8 +36,8 @@ The workstation role can read the case's evidence prefix and write to its report
 
 ## Getting started
 
-1. Copy `examples/multi-case` and edit `main.tf` to list your cases.
-2. Copy `terraform.tfvars.example` to `terraform.tfvars` and set the region, AMI ID and a bucket name.
+1. Copy `examples/multi-case`.
+2. Copy `terraform.tfvars.example` to `terraform.tfvars`. Set the region, AMI ID and bucket name, and list your cases. Set `create_bucket = false` to use a bucket that already exists.
 3. Upload the evidence for each case to `s3://<bucket>/<case>/evidence/`. You can upload after the apply instead, then run the case's setup document again (see below).
 4. Apply:
 
@@ -57,19 +60,41 @@ Run `dfai` from `/srv/dfai`, because the agents look for `cases/` below the work
 
 ## Opening and closing cases
 
-- **Open a case:** add a `module "case_<name>"` block with a unique `case_name` and `device_name` (`/dev/sdf` to `/dev/sdp`), then run `terraform apply`.
+- **Open a case:** add an entry to `cases` in `terraform.tfvars`, then run `terraform apply`:
+
+  ```hcl
+  cases = {
+    "acme-bec" = {
+      device_name    = "/dev/sdf" # /dev/sdf to /dev/sdp, different for each case
+      volume_size_gb = 200        # two to three times the evidence size
+    }
+  }
+  ```
+
+  Optional settings per case: `evidence_prefix` (default `<case>/evidence/`), `intake_mode` (`copy` or `mount`), `hash_evidence` and `final_snapshot` (both default `true`). Keep a case's `device_name` unchanged while it is open, since changing it reattaches the volume.
 - **Take in evidence uploaded later:**
 
   ```bash
   aws ssm send-command --document-name dfai-case-<case>-setup --instance-ids <instance_id>
   ```
 
-- **Close a case:** start the workstation if it is stopped, remove the case's module block, and run `terraform apply`. Terraform unmounts the volume, takes a final snapshot (unless `final_snapshot = false`) and deletes the volume. It does not delete the evidence bucket or its objects. A created bucket can only be deleted once it is empty.
+- **Close a case:** start the workstation if it is stopped, remove the case from `cases`, and run `terraform apply`. Terraform unmounts the volume, takes a final snapshot (unless `final_snapshot = false`) and deletes the volume. The evidence in S3 is not touched.
+- **Grow a case volume:** raise its `volume_size_gb` and apply, then run `sudo xfs_growfs /srv/dfai/cases/<case>` on the workstation.
 - **Export reports:** copy case documents to the reports prefix:
 
   ```bash
   aws s3 sync /srv/dfai/cases/<case>/docs s3://<bucket>/<case>/reports/
   ```
+
+## Testing
+
+`examples/multi-case/tests` plans the example against a mocked AWS provider, with no AWS account needed:
+
+```bash
+cd examples/multi-case
+terraform init -backend=false
+terraform test
+```
 
 ## LLM providers and network access
 

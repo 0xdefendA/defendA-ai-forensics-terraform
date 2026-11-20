@@ -10,56 +10,6 @@ locals {
   tags            = merge({ "dfai:case" = var.case_name }, var.tags)
 }
 
-# Evidence bucket, created only on request
-
-resource "aws_s3_bucket" "evidence" {
-  count               = var.create_bucket ? 1 : 0
-  bucket              = var.bucket_name
-  object_lock_enabled = var.object_lock_enabled
-  force_destroy       = false
-  tags                = local.tags
-}
-
-resource "aws_s3_bucket_ownership_controls" "evidence" {
-  count  = var.create_bucket ? 1 : 0
-  bucket = aws_s3_bucket.evidence[0].id
-
-  rule {
-    object_ownership = "BucketOwnerEnforced"
-  }
-}
-
-resource "aws_s3_bucket_public_access_block" "evidence" {
-  count                   = var.create_bucket ? 1 : 0
-  bucket                  = aws_s3_bucket.evidence[0].id
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
-}
-
-resource "aws_s3_bucket_versioning" "evidence" {
-  count  = var.create_bucket ? 1 : 0
-  bucket = aws_s3_bucket.evidence[0].id
-
-  versioning_configuration {
-    status = "Enabled"
-  }
-}
-
-resource "aws_s3_bucket_server_side_encryption_configuration" "evidence" {
-  count  = var.create_bucket ? 1 : 0
-  bucket = aws_s3_bucket.evidence[0].id
-
-  rule {
-    apply_server_side_encryption_by_default {
-      sse_algorithm     = var.bucket_kms_key_arn == null ? "AES256" : "aws:kms"
-      kms_master_key_id = var.bucket_kms_key_arn
-    }
-    bucket_key_enabled = var.bucket_kms_key_arn != null
-  }
-}
-
 # Access for this case only: read the evidence prefix, write the reports
 # prefix
 
@@ -174,7 +124,6 @@ resource "aws_ssm_association" "setup" {
   depends_on = [
     aws_volume_attachment.case,
     aws_iam_role_policy.case,
-    aws_s3_bucket.evidence,
   ]
 }
 

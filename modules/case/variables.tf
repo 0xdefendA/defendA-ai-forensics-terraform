@@ -58,20 +58,8 @@ variable "final_snapshot" {
 }
 
 variable "bucket_name" {
-  description = "S3 bucket that holds the evidence. Created when create_bucket is true, otherwise it must exist."
+  description = "S3 bucket that holds the evidence. It must already exist, for example from the evidence-bucket module."
   type        = string
-}
-
-variable "create_bucket" {
-  description = "Create the evidence bucket with versioning, encryption and public access blocked."
-  type        = bool
-  default     = false
-}
-
-variable "object_lock_enabled" {
-  description = "Enable S3 Object Lock on a created bucket. It can only be set when the bucket is created."
-  type        = bool
-  default     = false
 }
 
 variable "bucket_kms_key_arn" {

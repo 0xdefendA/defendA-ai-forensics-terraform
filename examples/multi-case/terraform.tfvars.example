@@ -1,3 +1,15 @@
 region          = "us-east-1"
 ami_id          = "ami-02dea67ffa6c57e4f"
 evidence_bucket = "example-org-dfai-evidence"
+
+cases = {
+  "acme-bec" = {
+    device_name    = "/dev/sdf"
+    volume_size_gb = 200
+  }
+  "laptop-0042" = {
+    device_name    = "/dev/sdg"
+    volume_size_gb = 500
+    intake_mode    = "mount"
+  }
+}

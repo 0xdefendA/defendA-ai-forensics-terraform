@@ -4,13 +4,14 @@ output "connect" {
 }
 
 output "cases" {
-  description = "Case directories and evidence locations."
+  description = "Case directories, evidence locations and volumes."
   value = {
-    for case in [module.case_acme_bec, module.case_laptop_0042] :
-    case.case_dir => {
-      evidence = case.evidence_uri
-      reports  = case.reports_uri
-      volume   = case.volume_id
+    for name, case in module.case : name => {
+      directory = case.case_dir
+      evidence  = case.evidence_uri
+      reports   = case.reports_uri
+      volume    = case.volume_id
+      setup     = case.setup_document
     }
   }
 }
