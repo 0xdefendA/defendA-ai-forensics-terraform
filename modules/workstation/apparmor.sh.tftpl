@@ -1,0 +1,59 @@
+#!/bin/bash
+# Applies the AppArmor mode for the dfai workstation. Safe to run again.
+#   case-dir: every profile that supports local overrides may read and write
+#             under /srv/dfai. Profiles stay enforced everywhere else.
+#   complain: every profile logs what it would block but blocks nothing.
+#   disabled: AppArmor is stopped and its profiles are unloaded.
+# File permissions still keep evidence in images/ read-only in every mode.
+set -euo pipefail
+
+MODE='${apparmor_mode}'
+RULE='/srv/dfai/** rwk,'
+log() { echo "[dfai apparmor] $*"; }
+
+if ! command -v apparmor_parser >/dev/null 2>&1 || ! aa-enabled --quiet 2>/dev/null; then
+  log "AppArmor is not active, nothing to do"
+  exit 0
+fi
+
+# Profile files: regular files directly in /etc/apparmor.d
+profiles() {
+  find /etc/apparmor.d -maxdepth 1 -type f ! -name '*.dpkg-*' ! -name '*~' | sort
+}
+
+case "$MODE" in
+  case-dir)
+    COUNT=0
+    while read -r PROFILE; do
+      # The local override each profile includes, if it has one
+      LOCAL=$(sed -nE 's|^[[:space:]]*#?include( if exists)? <(local/[^>]+)>.*|\2|p' "$PROFILE" | head -n 1)
+      [ -n "$LOCAL" ] || continue
+      mkdir -p "/etc/apparmor.d/$(dirname "$LOCAL")"
+      if ! grep -qxF "$RULE" "/etc/apparmor.d/$LOCAL" 2>/dev/null; then
+        echo "$RULE" >> "/etc/apparmor.d/$LOCAL"
+      fi
+      if apparmor_parser -r "$PROFILE" 2>/dev/null; then
+        COUNT=$((COUNT + 1))
+      else
+        log "could not reload $PROFILE, left as it was"
+      fi
+    done < <(profiles)
+    log "case-dir: $COUNT profiles may use /srv/dfai"
+    ;;
+  complain)
+    if ! command -v aa-complain >/dev/null 2>&1; then
+      apt-get install -y -q apparmor-utils >/dev/null
+    fi
+    profiles | xargs aa-complain >/dev/null 2>&1 || true
+    log "complain: profiles log denials without blocking"
+    ;;
+  disabled)
+    systemctl disable --now apparmor.service || true
+    aa-teardown >/dev/null 2>&1 || true
+    log "disabled: AppArmor stopped and profiles unloaded"
+    ;;
+  *)
+    log "unknown mode $MODE"
+    exit 1
+    ;;
+esac

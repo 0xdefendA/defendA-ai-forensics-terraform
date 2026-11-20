@@ -72,3 +72,14 @@ variable "session_idle_timeout_minutes" {
     error_message = "Use 1 to 60 minutes."
   }
 }
+
+variable "apparmor_mode" {
+  description = "How AppArmor treats forensic tools. case-dir (default): profiled tools such as tshark may read and write under /srv/dfai and stay confined elsewhere. complain: profiles log denials without blocking. disabled: AppArmor is turned off, which removes a layer of protection against tools exploited by hostile evidence."
+  type        = string
+  default     = "case-dir"
+
+  validation {
+    condition     = contains(["case-dir", "complain", "disabled"], var.apparmor_mode)
+    error_message = "Use case-dir, complain or disabled."
+  }
+}

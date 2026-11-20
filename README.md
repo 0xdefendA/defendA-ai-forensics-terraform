@@ -115,6 +115,26 @@ The security group allows all outbound traffic by default, because providers suc
 
 The `fetch` tool and remote MCP servers need outbound access to their own destinations.
 
+## AppArmor
+
+Ubuntu confines some programs with AppArmor profiles. Among forensic tools that includes `tshark`, `dumpcap` and `tcpdump`, and possibly ClamAV, document viewers and snap packages. A profile limits the paths a program can open, and it applies to root too, so a confined tool can fail on a readable file with a "permission" error. Most forensic tools, including the Sleuth Kit, Volatility, Plaso and `dfai`, have no profile and are not affected.
+
+Set `apparmor_mode` on the workstation:
+
+| Mode | Effect |
+|---|---|
+| `case-dir` (default) | Every profile that supports local overrides may read and write under `/srv/dfai`. Profiles stay enforced for all other paths. |
+| `complain` | Profiles log what they would block but block nothing. Use it to find out why a tool fails. |
+| `disabled` | AppArmor is stopped and its profiles are unloaded. |
+
+Keep AppArmor enabled where you can. The workstation parses hostile data, and parsers such as `tshark`'s protocol dissectors have had code execution bugs triggered by crafted files. A profile limits what a compromised tool can reach. File permissions keep the evidence in `images/` read-only in every mode.
+
+The mode is applied through Session Manager, so changing it and running `terraform apply` updates a running workstation without a restart. To check whether AppArmor blocked a tool, run:
+
+```bash
+sudo dmesg | grep 'apparmor="DENIED"'
+```
+
 ## Costs
 
 The instance is billed per hour while it runs, and each case volume is billed for its size while it exists. Stop the instance between sessions to pause compute charges. The case volumes stay attached and keep their data. Final snapshots are billed until you delete them.

@@ -29,6 +29,7 @@ module "workstation" {
   instance_type  = var.instance_type
   analyst_user   = var.analyst_user
   enable_bedrock = var.enable_bedrock
+  apparmor_mode  = var.apparmor_mode
 }
 
 # One case per entry in var.cases. Add an entry to open a case, remove it to

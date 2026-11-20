@@ -32,6 +32,12 @@ variable "enable_bedrock" {
   default     = false
 }
 
+variable "apparmor_mode" {
+  description = "AppArmor mode for the workstation: case-dir (default), complain or disabled. See the README."
+  type        = string
+  default     = "case-dir"
+}
+
 variable "evidence_bucket" {
   description = "Evidence bucket name. Bucket names are global, so include something unique to your organization."
   type        = string

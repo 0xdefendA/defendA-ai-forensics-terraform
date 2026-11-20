@@ -151,3 +151,38 @@ resource "aws_ssm_document" "shell" {
     }
   })
 }
+
+# AppArmor mode, applied by Session Manager so a change reaches a running
+# workstation without a restart. The association runs again whenever the
+# document changes.
+
+resource "aws_ssm_document" "apparmor" {
+  name          = "${var.name}-apparmor"
+  document_type = "Command"
+  tags          = local.tags
+
+  content = jsonencode({
+    schemaVersion = "2.2"
+    description   = "Apply the dfai AppArmor mode (${var.apparmor_mode})"
+    mainSteps = [{
+      action = "aws:runShellScript"
+      name   = "apparmor"
+      inputs = {
+        runCommand = split("\n", templatefile("${path.module}/apparmor.sh.tftpl", {
+          apparmor_mode = var.apparmor_mode
+        }))
+      }
+    }]
+  })
+}
+
+resource "aws_ssm_association" "apparmor" {
+  name             = aws_ssm_document.apparmor.name
+  association_name = "${var.name}-apparmor"
+  document_version = aws_ssm_document.apparmor.latest_version
+
+  targets {
+    key    = "InstanceIds"
+    values = [aws_instance.this.id]
+  }
+}
