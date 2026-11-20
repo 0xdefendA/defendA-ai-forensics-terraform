@@ -123,8 +123,10 @@ resource "aws_instance" "this" {
   tags        = merge(local.tags, { Name = var.name })
   volume_tags = local.tags
 
+  # First-boot setup runs only on a new instance. Ignoring later changes
+  # keeps Terraform from stopping and starting a workstation mid-case.
   lifecycle {
-    ignore_changes = [ami]
+    ignore_changes = [ami, user_data]
   }
 }
 
