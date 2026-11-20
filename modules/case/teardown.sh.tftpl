@@ -1,0 +1,21 @@
+#!/bin/bash
+# Unmounts the volume for case ${case_name} so it can be detached cleanly.
+set -euo pipefail
+
+CASE_DIR='${case_dir}'
+UNIT='dfai-evidence-${case_name}.service'
+
+if [ -e "/etc/systemd/system/$UNIT" ]; then
+  systemctl disable --now "$UNIT" || true
+  rm -f "/etc/systemd/system/$UNIT"
+  systemctl daemon-reload
+fi
+
+if mountpoint -q "$CASE_DIR"; then
+  sync
+  umount "$CASE_DIR"
+fi
+
+sed -i "\| $CASE_DIR xfs |d" /etc/fstab
+rmdir "$CASE_DIR" 2>/dev/null || true
+echo "[dfai case ${case_name}] unmounted"

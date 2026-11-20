@@ -1,0 +1,3 @@
+region          = "us-east-1"
+ami_id          = "ami-02dea67ffa6c57e4f"
+evidence_bucket = "example-org-dfai-evidence"

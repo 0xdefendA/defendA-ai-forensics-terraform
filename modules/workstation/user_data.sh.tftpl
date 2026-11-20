@@ -1,0 +1,7 @@
+#!/bin/bash
+# Prepares the dfai working directory. Case volumes are mounted below
+# /srv/dfai/cases by the case module.
+set -euo pipefail
+
+mkdir -p /srv/dfai/cases
+chown ${analyst_user}: /srv/dfai /srv/dfai/cases

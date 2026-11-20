@@ -1,0 +1,130 @@
+#!/bin/bash
+# Mounts the volume for case ${case_name}, creates the dfai case layout and
+# takes in the evidence. Safe to run again: it formats the volume only when
+# it has no filesystem, and copies the evidence only once.
+set -euo pipefail
+
+export AWS_DEFAULT_REGION='${region}'
+CASE_DIR='${case_dir}'
+ANALYST='${analyst_user}'
+BUCKET='${bucket}'
+PREFIX='${evidence_prefix}'
+DEVICE='/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${replace(volume_id, "-", "")}'
+
+log() { echo "[dfai case ${case_name}] $*"; }
+
+# Wait for the attached volume to appear
+for _ in $(seq 1 60); do
+  [ -e "$DEVICE" ] && break
+  sleep 5
+done
+if [ ! -e "$DEVICE" ]; then
+  log "volume ${volume_id} did not appear at $DEVICE"
+  exit 1
+fi
+
+if ! blkid "$DEVICE" >/dev/null 2>&1; then
+  log "formatting ${volume_id}"
+  mkfs.xfs -q "$DEVICE"
+fi
+
+UUID=$(blkid -s UUID -o value "$DEVICE")
+mkdir -p "$CASE_DIR"
+if ! grep -q "UUID=$UUID " /etc/fstab; then
+  echo "UUID=$UUID $CASE_DIR xfs defaults,nofail 0 2" >> /etc/fstab
+fi
+mountpoint -q "$CASE_DIR" || mount "$CASE_DIR"
+
+mkdir -p "$CASE_DIR/images" "$CASE_DIR/docs/missions" "$CASE_DIR/scratch"
+chown "$ANALYST": "$CASE_DIR" "$CASE_DIR/images"
+chown -R "$ANALYST": "$CASE_DIR/docs" "$CASE_DIR/scratch"
+
+MARKER="$CASE_DIR/docs/.evidence_intake_complete"
+if [ -e "$MARKER" ]; then
+  log "evidence already taken in, see docs/evidence_intake.md"
+  exit 0
+fi
+
+# The case IAM policy can take a few seconds to reach the instance
+for _ in $(seq 1 12); do
+  aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "$PREFIX" --max-items 1 >/dev/null 2>&1 && break
+  sleep 10
+done
+
+COUNT=$(aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "$PREFIX" --query 'KeyCount' --output text)
+if [ "$COUNT" = "0" ] || [ "$COUNT" = "None" ]; then
+  log "no evidence under s3://$BUCKET/$PREFIX yet. Upload it, then run this document again."
+  exit 0
+fi
+
+aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "$PREFIX" --output json \
+  > "$CASE_DIR/docs/evidence_s3_listing.json"
+
+%{ if intake_mode == "copy" ~}
+log "copying s3://$BUCKET/$PREFIX"
+aws s3 cp "s3://$BUCKET/$PREFIX" "$CASE_DIR/images/" --recursive --only-show-errors
+chmod -R a-w "$CASE_DIR/images"
+%{ else ~}
+MOUNT_S3=$(command -v mount-s3 || true)
+if [ -z "$MOUNT_S3" ]; then
+  log "mount-s3 is not installed. Install Mountpoint for Amazon S3 or use intake_mode = copy."
+  exit 1
+fi
+grep -q '^user_allow_other' /etc/fuse.conf || echo 'user_allow_other' >> /etc/fuse.conf
+UNIT='dfai-evidence-${case_name}.service'
+cat > "/etc/systemd/system/$UNIT" <<UNIT_EOF
+[Unit]
+Description=Read-only evidence mount for case ${case_name}
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=$CASE_DIR
+
+[Service]
+Type=simple
+Environment=AWS_DEFAULT_REGION=${region}
+ExecStart=$MOUNT_S3 --foreground --read-only --allow-other --prefix $PREFIX $BUCKET $CASE_DIR/images
+ExecStop=/bin/umount $CASE_DIR/images
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+UNIT_EOF
+systemctl daemon-reload
+systemctl enable --now "$UNIT"
+for _ in $(seq 1 30); do
+  mountpoint -q "$CASE_DIR/images" && break
+  sleep 2
+done
+mountpoint -q "$CASE_DIR/images"
+log "mounted s3://$BUCKET/$PREFIX read-only"
+%{ endif ~}
+
+%{ if hash_evidence ~}
+log "hashing evidence"
+(cd "$CASE_DIR/images" && find . -type f -print0 | sort -z | xargs -0 -r sha256sum) \
+  > "$CASE_DIR/docs/evidence_hashes.txt"
+%{ endif ~}
+
+TOKEN=$(curl -sS -X PUT 'http://169.254.169.254/latest/api/token' -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')
+INSTANCE=$(curl -sS -H "X-aws-ec2-metadata-token: $TOKEN" 'http://169.254.169.254/latest/meta-data/instance-id')
+FILES=$(find "$CASE_DIR/images" -type f | wc -l)
+cat > "$CASE_DIR/docs/evidence_intake.md" <<INTAKE_EOF
+# Evidence intake: ${case_name}
+
+| Field | Value |
+|---|---|
+| Source | s3://$BUCKET/$PREFIX |
+| Method | ${intake_mode} |
+| Completed (UTC) | $(date -u +%Y-%m-%dT%H:%M:%SZ) |
+| Instance | $INSTANCE |
+| Volume | ${volume_id} |
+| Files | $FILES |
+| S3 listing | docs/evidence_s3_listing.json |
+| Hashes | ${hash_evidence ? "docs/evidence_hashes.txt (SHA-256)" : "not computed"} |
+INTAKE_EOF
+chown "$ANALYST": "$CASE_DIR/docs/evidence_intake.md" "$CASE_DIR/docs/evidence_s3_listing.json"
+%{ if hash_evidence ~}
+chown "$ANALYST": "$CASE_DIR/docs/evidence_hashes.txt"
+%{ endif ~}
+touch "$MARKER"
+log "intake complete: $FILES files in $CASE_DIR/images"

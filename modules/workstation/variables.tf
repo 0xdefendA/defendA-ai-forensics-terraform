@@ -1,0 +1,63 @@
+variable "name" {
+  description = "Name for the workstation and its IAM role, security group and tags."
+  type        = string
+  default     = "dfai-workstation"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9-]{1,40}$", var.name))
+    error_message = "Use 1 to 40 letters, digits or hyphens."
+  }
+}
+
+variable "ami_id" {
+  description = "ID of the defendA SIFT Plus AMI in the current region."
+  type        = string
+}
+
+variable "instance_type" {
+  description = "EC2 instance type. Memory analysis and DuckDB queries benefit from RAM, so the default is memory optimized."
+  type        = string
+  default     = "r7i.2xlarge"
+}
+
+variable "subnet_id" {
+  description = "Subnet to launch into. Leave null to use a subnet of the default VPC."
+  type        = string
+  default     = null
+}
+
+variable "root_volume_size_gb" {
+  description = "Size of the root volume in GiB. Case data goes on separate per-case volumes."
+  type        = number
+  default     = 100
+}
+
+variable "kms_key_arn" {
+  description = "KMS key for the root volume. Leave null to use the AWS managed EBS key."
+  type        = string
+  default     = null
+}
+
+variable "egress_cidr_blocks" {
+  description = "Destinations the workstation may reach. The default allows any LLM provider, package mirror and fetch target. Narrow it, or route through a proxy, for restricted cases."
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+}
+
+variable "enable_bedrock" {
+  description = "Allow the instance role to invoke Amazon Bedrock models. Other LLM providers need no IAM permissions."
+  type        = bool
+  default     = false
+}
+
+variable "analyst_user" {
+  description = "Local account that owns /srv/dfai and the case directories."
+  type        = string
+  default     = "ubuntu"
+}
+
+variable "tags" {
+  description = "Tags added to every resource."
+  type        = map(string)
+  default     = {}
+}
