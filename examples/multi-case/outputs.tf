@@ -1,6 +1,6 @@
 output "connect" {
   description = "Command that opens a shell on the workstation."
-  value       = "aws ssm start-session --region ${var.region} --target ${module.workstation.instance_id}"
+  value       = "aws ssm start-session --region ${var.region} --target ${module.workstation.instance_id} --document-name ${module.workstation.shell_document}"
 }
 
 output "cases" {

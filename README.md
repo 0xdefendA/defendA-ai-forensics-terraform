@@ -53,14 +53,14 @@ The workstation role can read the case's evidence prefix and write to its report
 5. Connect with Session Manager. No SSH keys or inbound ports are needed:
 
    ```bash
-   aws ssm start-session --target <instance_id>
-   sudo -iu ubuntu
-   cd /srv/dfai
+   aws ssm start-session --target <instance_id> --document-name dfai-workstation-shell
    dfai provider login
    dfai
    ```
 
-Run `dfai` from `/srv/dfai`, because the agents look for `cases/` below the working directory.
+   `terraform output connect` prints this command. The `dfai-workstation-shell` document opens a bash login shell as the analyst user in `/srv/dfai`, with history and tab completion. Without `--document-name`, Session Manager opens `sh` as `ssm-user`.
+
+Run `dfai` from `/srv/dfai`, because the agents look for `cases/` below the working directory. Run long investigations inside `tmux`, so they keep running if the session disconnects or times out.
 
 ## Opening and closing cases
 

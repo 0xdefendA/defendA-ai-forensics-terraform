@@ -13,6 +13,11 @@ output "role_name" {
   value       = aws_iam_role.this.name
 }
 
+output "shell_document" {
+  description = "Session Manager document that opens a bash shell as the analyst user. Connect with: aws ssm start-session --target <instance_id> --document-name <shell_document>"
+  value       = aws_ssm_document.shell.name
+}
+
 output "analyst_user" {
   description = "Local account that owns the case directories."
   value       = var.analyst_user

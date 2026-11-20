@@ -11,7 +11,7 @@ output "cases" {
       evidence  = case.evidence_uri
       reports   = case.reports_uri
       volume    = case.volume_id
-      setup     = case.setup_document
+      intake    = "aws ssm send-command --region ${var.region} --document-name ${case.setup_document} --instance-ids ${module.workstation.instance_id}"
     }
   }
 }

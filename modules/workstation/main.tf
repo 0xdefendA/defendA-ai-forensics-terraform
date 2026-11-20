@@ -127,3 +127,25 @@ resource "aws_instance" "this" {
     ignore_changes = [ami]
   }
 }
+
+# Session Manager opens sessions as ssm-user in sh. This document opens a
+# login bash shell as the analyst user in /srv/dfai instead, with history
+# and tab completion, without changing the account's session preferences.
+
+resource "aws_ssm_document" "shell" {
+  name          = "${var.name}-shell"
+  document_type = "Session"
+  tags          = local.tags
+
+  content = jsonencode({
+    schemaVersion = "1.0"
+    description   = "Bash login shell as ${var.analyst_user} in /srv/dfai"
+    sessionType   = "Standard_Stream"
+    inputs = {
+      idleSessionTimeout = tostring(var.session_idle_timeout_minutes)
+      shellProfile = {
+        linux = "exec sudo -iu ${var.analyst_user} bash -c 'cd /srv/dfai && exec bash -l'"
+      }
+    }
+  })
+}

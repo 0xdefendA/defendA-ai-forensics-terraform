@@ -61,3 +61,14 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "session_idle_timeout_minutes" {
+  description = "Minutes without input before Session Manager ends a shell session, from 1 to 60. Run long dfai sessions inside tmux to keep them running after a disconnect."
+  type        = number
+  default     = 60
+
+  validation {
+    condition     = var.session_idle_timeout_minutes >= 1 && var.session_idle_timeout_minutes <= 60
+    error_message = "Use 1 to 60 minutes."
+  }
+}
