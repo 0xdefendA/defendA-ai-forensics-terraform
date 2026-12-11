@@ -2,6 +2,8 @@
 
 Terraform modules that stand up a defendA SIFT Plus workstation in your AWS account and attach one volume per case. One workstation can serve several cases at once. Add a case to open it, and remove the case to close it.
 
+The workstation runs [dfai](https://github.com/0xdefendA/defendA-ai-forensics), the defendA forensic agent harness.
+
 ## Modules
 
 | Module | Created | Contents |
