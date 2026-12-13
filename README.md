@@ -1,14 +1,16 @@
 # dfai case launcher
 
-Terraform modules that stand up a defendA SIFT Plus workstation in your AWS account and attach one volume per case. One workstation can serve several cases at once. Add a case to open it, and remove the case to close it.
+Terraform modules that stand up a forensic workstation from the defendA AI Forensics AMI in your AWS account and attach one volume per case. One workstation can serve several cases at once. Add a case to open it, and remove the case to close it.
 
-The workstation runs [dfai](https://github.com/0xdefendA/defendA-ai-forensics), the defendA forensic agent harness.
+The workstation runs dfai, the defendA forensic agent harness. The [dfai reference](docs/dfai.md) covers its data handling, agents and configuration.
+
+For a step-by-step walk-through of a case, from creating the bucket to closing the case, see the [user guide](docs/user-guide.md).
 
 ## Modules
 
 | Module | Created | Contents |
 |---|---|---|
-| `modules/workstation` | Once | The SIFT Plus instance, its IAM role and instance profile, and a security group with no inbound rules |
+| `modules/workstation` | Once | The workstation instance, its IAM role and instance profile, and a security group with no inbound rules |
 | `modules/evidence-bucket` | Once, optional | An S3 bucket for evidence, with versioning, encryption, public access blocked and optional Object Lock. Terraform refuses to delete it. |
 | `modules/case` | Once per case | An encrypted gp3 volume, a policy on the workstation role for the case's S3 prefixes, and SSM documents that mount the volume and take in the evidence |
 
@@ -38,7 +40,7 @@ The workstation role can read the case's evidence prefix and write to its report
 
 - Terraform 1.6 or later, with AWS provider 6.0 or later
 - The AWS CLI where Terraform runs. Closing a case uses it to unmount the volume before detaching it.
-- The SIFT Plus AMI available in your region
+- A subscription to the defendA AI Forensics AMI in AWS Marketplace, and its AMI ID for your region
 
 ## Getting started
 
@@ -140,3 +142,7 @@ sudo dmesg | grep 'apparmor="DENIED"'
 ## Costs
 
 The instance is billed per hour while it runs, and each case volume is billed for its size while it exists. Stop the instance between sessions to pause compute charges. The case volumes stay attached and keep their data. Final snapshots are billed until you delete them.
+
+## License
+
+Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE).

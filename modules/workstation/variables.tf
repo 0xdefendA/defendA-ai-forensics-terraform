@@ -10,7 +10,7 @@ variable "name" {
 }
 
 variable "ami_id" {
-  description = "ID of the defendA SIFT Plus AMI in the current region."
+  description = "ID of the defendA AI Forensics AMI in the current region."
   type        = string
 }
 
