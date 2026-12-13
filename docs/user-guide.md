@@ -1,8 +1,8 @@
 # User guide: running a case with dfai on AWS
 
-This guide takes one case from start to finish: setting up the workstation, taking in the evidence, running the investigation with dfai, and closing the case. It uses the modules in this repository and the defendA SIFT Plus AMI.
+This guide takes one case from start to finish: setting up the workstation, taking in the evidence, running the investigation with dfai, and closing the case. It uses the modules in this repository and the defendA AI Forensics AMI from AWS Marketplace, which comes with dfai and its forensic skills installed.
 
-The [README](../README.md) is the reference for this repository's settings. The [dfai README](https://github.com/0xdefendA/defendA-ai-forensics) is the reference for dfai's configuration and agents. This guide links to both instead of repeating them.
+The [README](../README.md) is the reference for this repository's settings, and the [dfai reference](dfai.md) covers dfai's data handling, agents and configuration. This guide links to both instead of repeating them.
 
 In the commands below, replace:
 
@@ -23,7 +23,7 @@ On the computer you work from, install:
 
 You also need:
 
-- The SIFT Plus AMI ID for your region
+- A subscription to the defendA AI Forensics AMI in AWS Marketplace, in the account that will run the workstation. EC2 will not launch the AMI until the account is subscribed. After subscribing, choose **Continue to Configuration**, select the version and your region, and note the AMI ID shown.
 - An account with an LLM provider, such as Anthropic, Google, Cerebras or OpenRouter, or Amazon Bedrock in your AWS account. The provider receives the prompts and the evidence content the agents read. Choose one whose data retention terms fit how you handle case data.
 
 ## 2. Set up a deployment directory
@@ -312,6 +312,31 @@ terraform apply
 ```
 
 Terraform unmounts the volume, takes a final snapshot unless `final_snapshot = false`, and deletes the volume. The evidence and reports in S3 are not touched. Final snapshots are billed until you delete them.
+
+**Upgrade to a new AMI version.** New versions of dfai ship as new versions of the AMI, and dfai does not update itself. A running workstation keeps its AMI when you change `ami_id`, so Terraform never replaces it mid-case. To move to a new version:
+
+1. On the workstation, save the dfai settings you want to keep onto an open case's volume. Everything in `~/.dfai` is on the root volume and is lost when the instance is replaced, while case volumes are kept:
+
+   ```bash
+   tar czf /srv/dfai/cases/<case>/.dfai-settings.tgz -C ~ .dfai/.dfai.toml .dfai/agents .dfai/skills
+   ```
+
+   Leave out any of the three you do not have. Provider logins are not included; log in again after the upgrade.
+2. Stop any running dfai sessions. Set `ami_id` in `terraform.tfvars` to the new version's AMI ID, then replace the instance:
+
+   ```bash
+   terraform apply -replace='module.workstation.aws_instance.this'
+   ```
+
+   Terraform unmounts and detaches each case volume, creates the new instance and attaches the volumes to it. Case data and S3 are not touched.
+3. Connect to the new instance. If a case directory under `/srv/dfai/cases` is empty, run that case's intake command from `terraform output cases`. It mounts the volume and takes in no evidence twice.
+4. Restore the settings and log in:
+
+   ```bash
+   tar xzf /srv/dfai/cases/<case>/.dfai-settings.tgz -C ~
+   rm /srv/dfai/cases/<case>/.dfai-settings.tgz
+   dfai provider login
+   ```
 
 **Remove everything.** With no cases open, `terraform destroy` removes the workstation. The evidence bucket is protected from deletion; empty and delete it yourself if you need to.
 
