@@ -1,0 +1,327 @@
+# User guide: running a case with dfai on AWS
+
+This guide takes one case from start to finish: setting up the workstation, taking in the evidence, running the investigation with dfai, and closing the case. It uses the modules in this repository and the defendA SIFT Plus AMI.
+
+The [README](../README.md) is the reference for this repository's settings. The [dfai README](https://github.com/0xdefendA/defendA-ai-forensics) is the reference for dfai's configuration and agents. This guide links to both instead of repeating them.
+
+In the commands below, replace:
+
+| Placeholder | Meaning |
+|---|---|
+| `<bucket>` | Your evidence bucket name |
+| `<case>` | The case name, for example `acme-bec`. It is also the S3 prefix and the directory name, and it is case-sensitive. |
+| `<instance_id>` | The workstation's instance ID, from `terraform output connect` |
+| `<region>` | Your AWS region |
+
+## 1. Before you start
+
+On the computer you work from, install:
+
+- Terraform 1.6 or later
+- The AWS CLI, signed in to the account that will hold the case, with permission to create EC2, IAM, S3 and SSM resources
+- The [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) for the AWS CLI
+
+You also need:
+
+- The SIFT Plus AMI ID for your region
+- An account with an LLM provider, such as Anthropic, Google, Cerebras or OpenRouter, or Amazon Bedrock in your AWS account. The provider receives the prompts and the evidence content the agents read. Choose one whose data retention terms fit how you handle case data.
+
+## 2. Set up a deployment directory
+
+Keep your deployment outside the repository's tracked files, so your variables and Terraform state are never committed. The `deployments/` directory is ignored by Git:
+
+```bash
+mkdir -p deployments
+cp -r examples/multi-case deployments/my-lab
+cd deployments/my-lab
+cp terraform.tfvars.example terraform.tfvars
+```
+
+Edit `terraform.tfvars`. Set the region, the AMI ID and a bucket name, and start with no cases:
+
+```hcl
+region          = "us-east-1"
+ami_id          = "ami-0123456789abcdef0"
+evidence_bucket = "example-org-dfai-evidence" # bucket names are global; include something unique
+
+cases = {}
+```
+
+To use a bucket you already have, add `create_bucket = false`. Other workstation settings, such as `instance_type`, `enable_bedrock` and `apparmor_mode`, are described in the README.
+
+The Terraform state in this directory records your resources. Keep it safe, or configure a [remote backend](https://developer.hashicorp.com/terraform/language/backend/s3) if more than one person runs Terraform.
+
+## 3. Create the bucket and the workstation
+
+```bash
+terraform init
+terraform apply
+```
+
+This creates the evidence bucket and the workstation. The bucket has versioning and encryption, blocks public access, and Terraform refuses to delete it.
+
+The first boot takes a few minutes. The workstation can then receive Session Manager connections.
+
+## 4. Upload the evidence
+
+Upload the evidence to the case's evidence prefix:
+
+```bash
+aws s3 cp nitroba.pcap s3://<bucket>/<case>/evidence/
+aws s3 cp --recursive ./laptop-0042/ s3://<bucket>/<case>/evidence/
+```
+
+Include case material the agents should read, such as a scenario description or a list of the people involved. Plain text or Markdown works best.
+
+## 5. Open the case
+
+Add the case to `cases` in `terraform.tfvars`:
+
+```hcl
+cases = {
+  "acme-bec" = {
+    device_name    = "/dev/sdf" # /dev/sdf to /dev/sdp, different for each open case
+    volume_size_gb = 200        # two to three times the evidence size
+  }
+}
+```
+
+For evidence too large to copy, add `intake_mode = "mount"` to mount the S3 prefix read-only instead. The README lists the other per-case settings.
+
+Apply:
+
+```bash
+terraform apply
+```
+
+Terraform creates the case volume and runs the case setup on the workstation. The setup mounts the volume at `/srv/dfai/cases/<case>`, creates the directories the agents use, and copies in the evidence as batch 001. It also writes the chain-of-custody records: `docs/evidence_intake.md`, `docs/evidence_hashes.txt` and the S3 listing.
+
+`terraform output cases` shows each case's directory, evidence location, reports location and intake command.
+
+## 6. Connect to the workstation
+
+```bash
+$(terraform output -raw connect)
+```
+
+This opens a bash login shell as the analyst user in `/srv/dfai` through Session Manager. No SSH keys or inbound ports are involved.
+
+Check that the evidence arrived:
+
+```bash
+ls -l cases/<case>/images/
+cat cases/<case>/docs/evidence_intake.md
+```
+
+Start `tmux` before anything long-running. Session Manager ends idle sessions after 60 minutes by default, and an investigation can run longer than that. If you are disconnected, reconnect and run `tmux attach`.
+
+## 7. Configure dfai
+
+Do this once per workstation. The settings are kept in `~/.dfai` on the instance's root volume.
+
+### Log in to a provider and choose a model
+
+```bash
+dfai provider login
+dfai config set model <provider_id> <model_id>
+```
+
+The session model is used by every agent unless you give an agent its own.
+
+### Optional: a different model per agent
+
+You can mix and match providers and models in whatever way you think helps the work. 
+The case lead benefits most from a strong reasoning model. The sniper and the data analyst make many small requests, so a faster or cheaper model can work there. Add sections to `~/.dfai/.dfai.toml`:
+
+```toml
+[agents.sniper-forensics]
+provider_id = "<provider_id>"
+model_id = "<model_id>"
+
+[agents.data-analyst]
+provider_id = "<provider_id>"
+model_id = "<model_id>"
+```
+
+Here's an example using gemini as the default and cerebras for specialists: 
+```toml
+[session]
+provider_id = "google_ai_studio"
+model_id = "gemini-3.8-flash"
+
+[agents.data-analyst]
+provider_id = "cerebras"
+model_id = "gpt-oss-120b"
+
+[agents.sniper-forensics]
+provider_id = "cerebras"
+model_id = "qwen-3.8-27b"
+```
+The four agent IDs are `forensic-investigator` (the case lead), `sniper-forensics`, `data-analyst` and `case-reviewer`.
+
+### Optional: stay under a provider's rate limit
+
+Each request resends the agent's conversation, so a fast model with a large conversation can exceed a tokens-per-minute limit. If you see repeated rate-limit retries, compact conversations sooner, cap tool output and wait longer between retries:
+
+```toml
+max_stdout_prefix_lines = 40
+max_stdout_suffix_lines = 40
+max_read_lines = 500
+
+[compact]
+token_threshold = 40000
+
+[retry]
+min_delay_ms = 15000
+```
+
+To compact one agent's conversation sooner without changing the others, set `compact` in that agent's definition (see "Customize an agent" below). An agent's own setting takes priority over `[compact]` in `.dfai.toml`. The output limits and `[retry]` apply to every agent.
+
+```yaml
+compact:
+  token_threshold: 40000
+```
+
+`dfai config list` shows the current settings.
+
+### Optional: customize an agent
+
+Each agent is a Markdown file: settings such as its tools, reasoning effort and request limits at the top, then its prompt. The built-in agents are part of the dfai binary. To change one, export its definition, edit the copy and save it where dfai looks for agents:
+
+```bash
+mkdir -p ~/.dfai/agents
+dfai agent export sniper-forensics -o ~/.dfai/agents/sniper-forensics.md
+```
+
+Leave out `-o` to print the definition instead. dfai will not overwrite a file that exists.
+
+| Location | Applies to |
+|---|---|
+| `~/.dfai/agents/` | Every dfai session the analyst user starts |
+| `/srv/dfai/.dfai/agents/` | Sessions started from `/srv/dfai` only |
+
+A file with the same `id` as a built-in agent replaces that agent completely. Start a new dfai session to load the change, and run `dfai list agents` to check which agents are loaded.
+
+Your copy does not change when dfai is upgraded, so it misses later improvements to the built-in version. After an upgrade, export the new version and carry your edits over. Remove your copy to go back to the built-in agent.
+
+### Optional: add a new agent
+
+To add a specialist, export the agent closest to what you want, then give the copy a new `id`, a `title` and a `description`, and rewrite its prompt and `tools`:
+
+```bash
+dfai agent export data-analyst -o ~/.dfai/agents/email-analyst.md
+```
+
+```yaml
+---
+id: "email-analyst"
+title: "Email and mailbox analysis"
+description: "Parses mailbox exports (PST, MBOX, EML) and reports senders, recipients, headers and attachments for specific messages. Works one mission at a time within a tool-call budget."
+...
+```
+
+The case lead reads the `description` to decide when to use the agent, so say what it does and what it does not do.
+
+The case lead can only delegate to agents named in its own `tools` list. Export the lead as well, then add the new agent's `id` to its `tools` and a line for it under "Available Sub-Agents" in its prompt:
+
+```bash
+dfai agent export forensic-investigator -o ~/.dfai/agents/forensic-investigator.md
+```
+
+Keep the parts of a new agent's prompt that the other agents rely on: following the `shared-facts-sop` and `delegating-mission-cards-sop` skills, staying within the mission's tool-call budget, and writing results to its mission card and audit file.
+
+## 8. Run the investigation
+
+Start dfai from `/srv/dfai`, because the agents look for `cases/` below the working directory:
+
+```bash
+cd /srv/dfai
+dfai
+```
+
+A session starts with the case lead. Give it the case name, what happened, what you want to know, and where any case material is. For example:
+
+```text
+Investigate case acme-bec. The finance team reports a wire transfer
+requested by email that the CFO says she never sent. The background
+is in cases/acme-bec/images/briefing.md. Find out how the mailbox was
+accessed, by whom, and what else the attacker did.
+```
+
+What happens next:
+
+1. **Orientation.** The lead creates `docs/case_report.md`, and has an agent inventory the evidence into `docs/shared_facts.md`.
+2. **Early hypotheses.** The lead presents its first leads and asks whether they are worth pursuing. Answer at the prompt. You can redirect it at any point.
+3. **Missions.** The lead writes a mission card for each task in `docs/missions/` and hands it to a specialist:
+   - `sniper-forensics` runs forensic tools on the evidence and writes parsed tables to `scratch/`.
+   - `data-analyst` runs SQL over those tables.
+
+   Each mission has a tool-call budget, and each agent writes an audit file listing every command and query it ran.
+4. **Review.** Before the lead presents a key conclusion as final, such as who did it or how they got in, it asks `case-reviewer` to test it against the evidence. The lead must answer every objection the reviewer raises, either with another mission or with the evidence that rules it out.
+
+The lead updates `docs/case_report.md` after every mission. Watch it from a second tmux window:
+
+```bash
+less +F cases/<case>/docs/case_report.md
+```
+
+### Adding evidence during a case
+
+Upload the new files to the evidence prefix, then run the case's intake command from `terraform output cases` on your computer:
+
+```bash
+aws s3 cp new-image.E01 s3://<bucket>/<case>/evidence/
+aws ssm send-command --region <region> --document-name dfai-case-<case>-setup --instance-ids <instance_id>
+```
+
+Only new objects are copied, as the next batch. Tell the case lead about the new evidence, or ask it to read `docs/evidence_intake.md`.
+
+## 9. Review the results
+
+The agents' conclusions are a starting point for your own analysis, not a finding you can rely on unchecked. Before you rely on one, check it against the evidence.
+
+| File | Use it to |
+|---|---|
+| `docs/case_report.md` | Read the summary, the UTC timeline and the findings |
+| `docs/missions/*.md` | See each mission's task, findings and the confidence for each |
+| `docs/missions/*-audit.md` | Repeat a finding: every command and query, in order |
+| `docs/missions/*case-reviewer*.md` | See the objections to the conclusions and how they were resolved |
+| `docs/shared_facts.md` | See the indicators, accounts and data tables the agents recorded |
+| `scratch/iocs.jsonl` | Load the indicators of compromise, one per line |
+| `docs/evidence_*` | Show chain of custody for the evidence |
+
+Copy the case documents to the case's reports prefix in S3:
+
+```bash
+aws s3 sync /srv/dfai/cases/<case>/docs s3://<bucket>/<case>/reports/
+```
+
+## 10. Pause and close
+
+**Pause between sessions.** Stop the instance to stop compute charges. Case volumes stay attached and keep their data:
+
+```bash
+aws ec2 stop-instances --region <region> --instance-ids <instance_id>
+aws ec2 start-instances --region <region> --instance-ids <instance_id>
+```
+
+**Close the case.** Export the reports first, and start the workstation if it is stopped. Then remove the case from `cases` in `terraform.tfvars` and apply:
+
+```bash
+terraform apply
+```
+
+Terraform unmounts the volume, takes a final snapshot unless `final_snapshot = false`, and deletes the volume. The evidence and reports in S3 are not touched. Final snapshots are billed until you delete them.
+
+**Remove everything.** With no cases open, `terraform destroy` removes the workstation. The evidence bucket is protected from deletion; empty and delete it yourself if you need to.
+
+## Troubleshooting
+
+| Symptom | What to do |
+|---|---|
+| A tool fails with a "permission" error on a readable file | AppArmor may have blocked it. Run `sudo dmesg \| grep 'apparmor="DENIED"'`, and see the AppArmor section of the README. |
+| Repeated rate-limit retries | Lower the context size and slow retries, as in step 7. Give a fast agent its own provider or model. |
+| The session disconnected | Reconnect and run `tmux attach`. If dfai was not in tmux, start it again; the case files on disk keep the progress so far. |
+| An agent's mission came back `[partially_completed]` | Read the mission card for what failed. The lead usually sends a follow-up mission; you can ask it to. |
+| Stray characters such as `11;rgb:0000/0000/0000` at the prompt | The terminal answered a color query late. Set `DFAI_THEME=dark` or upgrade dfai, which no longer asks by default. |
+| The case directory is empty after a restart | Case volumes mount again at boot. If one did not, run the case's intake command from `terraform output cases`. It mounts the volume again and takes in no files twice. |

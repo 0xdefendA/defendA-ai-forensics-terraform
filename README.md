@@ -4,6 +4,8 @@ Terraform modules that stand up a defendA SIFT Plus workstation in your AWS acco
 
 The workstation runs [dfai](https://github.com/0xdefendA/defendA-ai-forensics), the defendA forensic agent harness.
 
+For a step-by-step walk-through of a case, from creating the bucket to closing the case, see the [user guide](docs/user-guide.md).
+
 ## Modules
 
 | Module | Created | Contents |
