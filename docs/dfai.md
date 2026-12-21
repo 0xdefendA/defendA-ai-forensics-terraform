@@ -65,6 +65,27 @@ Environment variables work too. Write the agent ID with underscores, because var
 DFAI_AGENTS__DATA_ANALYST__MODEL_ID=gpt-oss-120b dfai
 ```
 
+### Hugging Face routing
+
+The `huggingface` provider uses the Hugging Face router with your Hugging Face access token. Log in with `dfai provider login`, or set `HF_TOKEN`. The router sends each request to one of the downstream providers that serve the model. The model list includes each model that has at least one live provider with tool support, in these forms:
+
+| Model ID | Provider used |
+|---|---|
+| `openai/gpt-oss-120b` | Chosen by Hugging Face |
+| `openai/gpt-oss-120b:fastest` | The provider with the highest throughput |
+| `openai/gpt-oss-120b:cheapest` | The lowest-priced provider |
+| `openai/gpt-oss-120b:groq` | Always the named provider |
+
+The model list shows the context length, throughput and price for each named provider. For `:fastest`, `:cheapest` and the plain model ID, it shows the smallest context length among the providers the request can reach.
+
+To stay within one provider's rate limits, use `:cheapest`, or name a different provider for the agents that make the most requests:
+
+```toml
+[agents.data-analyst]
+provider_id = "huggingface"
+model_id = "openai/gpt-oss-120b:groq"
+```
+
 ## Customizing agents
 
 To change an agent's prompt, tools or limits, export its definition, edit it, and save it in `~/.dfai/agents/` or in `.dfai/agents/` below the directory where you run `dfai`. A definition with the same `id` replaces the built-in agent. A definition with a new `id` adds a separate agent.
