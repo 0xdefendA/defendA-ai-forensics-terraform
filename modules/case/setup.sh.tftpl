@@ -11,19 +11,33 @@ CASE_DIR='${case_dir}'
 ANALYST='${analyst_user}'
 BUCKET='${bucket}'
 PREFIX='${evidence_prefix}'
-DEVICE='/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${replace(volume_id, "-", "")}'
+# Nitro instance types expose EBS volumes as NVMe devices named by volume ID.
+# Xen instance types such as t2 and m4 expose them under the attachment's
+# device name, with sd renamed to xvd.
+NVME_DEVICE='/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${replace(volume_id, "-", "")}'
+XEN_DEVICE='${replace(device_name, "/dev/sd", "/dev/xvd")}'
 
 log() { echo "[dfai case ${case_name}] $*"; }
 
 # Wait for the attached volume to appear
+HYPERVISOR=$(cat /sys/hypervisor/type 2>/dev/null || true)
+DEVICE=''
 for _ in $(seq 1 60); do
-  [ -e "$DEVICE" ] && break
+  if [ -e "$NVME_DEVICE" ]; then
+    DEVICE="$NVME_DEVICE"
+    break
+  fi
+  if [ "$HYPERVISOR" = xen ] && [ -b "$XEN_DEVICE" ]; then
+    DEVICE="$XEN_DEVICE"
+    break
+  fi
   sleep 5
 done
-if [ ! -e "$DEVICE" ]; then
-  log "volume ${volume_id} did not appear at $DEVICE"
+if [ -z "$DEVICE" ]; then
+  log "volume ${volume_id} did not appear at $NVME_DEVICE or $XEN_DEVICE"
   exit 1
 fi
+log "volume ${volume_id} is $DEVICE"
 
 if ! blkid "$DEVICE" >/dev/null 2>&1; then
   log "formatting ${volume_id}"

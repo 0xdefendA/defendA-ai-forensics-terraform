@@ -90,6 +90,14 @@ Run `dfai` from `/srv/dfai`, because the agents look for `cases/` below the work
   Only objects not yet taken in are copied, as the next numbered batch. Tell the case lead about the new batch, or have it read `docs/evidence_intake.md`.
 
 - **Close a case:** start the workstation if it is stopped, remove the case from `cases`, and run `terraform apply`. Terraform unmounts the volume, takes a final snapshot (unless `final_snapshot = false`) and deletes the volume. The evidence in S3 is not touched.
+- **Change the AMI or instance type:** set `ami_id` or `instance_type` and apply. Terraform replaces the workstation, moves each case volume to the new instance with its data, and runs each case's setup there to mount it. Setup takes a minute or two after the apply finishes. If `/srv/dfai/cases/<case>` is still empty after that, check the setup status and run it again:
+
+  ```bash
+  aws ssm describe-instance-associations-status --instance-id <instance_id>
+  aws ssm send-command --document-name dfai-case-<case>-setup --instance-ids <instance_id>
+  ```
+
+  Instance types from the Nitro generation, such as the default `r7i.2xlarge`, suit forensic work best. Older Xen types such as `t2` work too, but burstable types slow down once their CPU credits run out.
 - **Grow a case volume:** raise its `volume_size_gb` and apply, then run `sudo xfs_growfs /srv/dfai/cases/<case>` on the workstation.
 - **Export reports:** copy case documents to the reports prefix:
 

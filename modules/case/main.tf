@@ -84,6 +84,7 @@ locals {
     case_dir        = local.case_dir
     analyst_user    = var.workstation.analyst_user
     volume_id       = aws_ebs_volume.case.id
+    device_name     = var.device_name
     region          = data.aws_region.current.region
     bucket          = var.bucket_name
     evidence_prefix = local.evidence_prefix
