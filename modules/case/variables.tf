@@ -57,6 +57,12 @@ variable "final_snapshot" {
   default     = true
 }
 
+variable "protect_volume" {
+  description = "Refuse to destroy or replace the case volume. Set to false and apply before closing the case."
+  type        = bool
+  default     = true
+}
+
 variable "bucket_name" {
   description = "S3 bucket that holds the evidence. It must already exist, for example from the evidence-bucket module."
   type        = string

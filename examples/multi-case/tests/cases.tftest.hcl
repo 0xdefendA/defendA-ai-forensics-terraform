@@ -9,7 +9,8 @@ mock_provider "aws" {
 
   mock_data "aws_subnet" {
     defaults = {
-      vpc_id = "vpc-0123456789abcdef0"
+      vpc_id            = "vpc-0123456789abcdef0"
+      availability_zone = "us-east-1b"
     }
   }
 
@@ -77,6 +78,24 @@ run "opens_one_case_per_entry" {
   assert {
     condition     = module.case["laptop-0042"].evidence_uri == "s3://example-org-dfai-evidence/laptop-0042/evidence/"
     error_message = "Evidence prefix should default to <case>/evidence/."
+  }
+}
+
+run "case_volumes_follow_the_subnet_zone" {
+  command = plan
+
+  variables {
+    cases = {
+      "acme-bec" = { device_name = "/dev/sdf", volume_size_gb = 200 }
+    }
+  }
+
+  # The mocked instance is in us-east-1a. Case volumes must take the
+  # subnet's zone, which is known at plan time, so replacing the instance
+  # does not replace them.
+  assert {
+    condition     = module.workstation.workstation.availability_zone == "us-east-1b"
+    error_message = "Case volumes should take their zone from the subnet, not the instance."
   }
 }
 

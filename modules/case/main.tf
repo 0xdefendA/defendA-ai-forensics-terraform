@@ -67,6 +67,12 @@ resource "aws_ebs_volume" "case" {
   kms_key_id        = var.volume_kms_key_arn
   final_snapshot    = var.final_snapshot
   tags              = merge(local.tags, { Name = local.resource_name })
+
+  # A new zone would replace the volume and its data. Keep the volume and
+  # let the attachment fail instead.
+  lifecycle {
+    ignore_changes = [availability_zone]
+  }
 }
 
 resource "aws_volume_attachment" "case" {
@@ -171,4 +177,30 @@ resource "terraform_data" "unmount_on_destroy" {
   }
 
   depends_on = [aws_volume_attachment.case, aws_ssm_association.setup]
+}
+
+# Refuses to destroy or replace a protected case volume. It depends on every
+# other case resource, so Terraform destroys it first and stops before the
+# volume is unmounted, detached or deleted.
+
+resource "terraform_data" "volume_guard" {
+  triggers_replace = aws_ebs_volume.case.id
+
+  input = {
+    case_name = var.case_name
+    protected = var.protect_volume
+  }
+
+  # Requires bash where Terraform runs
+  provisioner "local-exec" {
+    when        = destroy
+    interpreter = ["/bin/bash", "-c"]
+    command     = self.input.protected ? "echo 'The volume for case ${self.input.case_name} is protected. To close the case or replace its volume, set protect_volume = false for it and apply, then make the change.' >&2; exit 1" : "true"
+  }
+
+  depends_on = [
+    aws_volume_attachment.case,
+    aws_ssm_association.setup,
+    terraform_data.unmount_on_destroy,
+  ]
 }

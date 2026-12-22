@@ -79,7 +79,7 @@ Run `dfai` from `/srv/dfai`, because the agents look for `cases/` below the work
   }
   ```
 
-  Optional settings per case: `evidence_prefix` (default `<case>/evidence/`), `intake_mode` (`copy` or `mount`), `hash_evidence` and `final_snapshot` (both default `true`). Keep a case's `device_name` unchanged while it is open, since changing it reattaches the volume.
+  Optional settings per case: `evidence_prefix` (default `<case>/evidence/`), `intake_mode` (`copy` or `mount`), `hash_evidence`, `final_snapshot` and `protect_volume` (all default `true`). `protect_volume` makes Terraform refuse to destroy or replace the case volume. Keep a case's `device_name` unchanged while it is open, since changing it reattaches the volume.
 - **Take in new evidence during a case:** upload it under the case's evidence prefix, then run the case's `intake` command from `terraform output cases`:
 
   ```bash
@@ -89,8 +89,15 @@ Run `dfai` from `/srv/dfai`, because the agents look for `cases/` below the work
 
   Only objects not yet taken in are copied, as the next numbered batch. Tell the case lead about the new batch, or have it read `docs/evidence_intake.md`.
 
-- **Close a case:** start the workstation if it is stopped, remove the case from `cases`, and run `terraform apply`. Terraform unmounts the volume, takes a final snapshot (unless `final_snapshot = false`) and deletes the volume. The evidence in S3 is not touched.
-- **Change the AMI or instance type:** set `ami_id` or `instance_type` and apply. Terraform replaces the workstation, moves each case volume to the new instance with its data, and runs each case's setup there to mount it. Setup takes a minute or two after the apply finishes. If `/srv/dfai/cases/<case>` is still empty after that, check the setup status and run it again:
+- **Close a case:** export its reports first. Start the workstation if it is stopped, set `protect_volume = false` for the case and apply, then remove the case from `cases` and apply again. Terraform unmounts the volume, takes a final snapshot (unless `final_snapshot = false`) and deletes the volume. The evidence in S3 is not touched.
+- **Change the instance type:** set `instance_type` and apply. Terraform stops the workstation, changes its type and starts it again. The case volumes stay attached and mount again at boot.
+- **Move to a new AMI:** Terraform ignores changes to `ami_id` on a running workstation, so a new AMI never replaces it by surprise mid-case. To move, set `ami_id` and replace the workstation:
+
+  ```bash
+  terraform apply -replace=module.workstation.aws_instance.this
+  ```
+
+  Before you confirm, check that the plan lists no `aws_ebs_volume` to destroy or replace. The case volumes move to the new instance with their data, and each case's setup runs there to mount them. If `/srv/dfai/cases/<case>` is still empty a few minutes after the apply, check the setup status and run it again:
 
   ```bash
   aws ssm describe-instance-associations-status --instance-id <instance_id>

@@ -64,6 +64,7 @@ variable "cases" {
     - intake_mode: copy (default) or mount.
     - hash_evidence: write SHA-256 hashes at intake (default true).
     - final_snapshot: snapshot the volume when the case is closed (default true).
+    - protect_volume: refuse to destroy or replace the volume (default true). Set it to false and apply before closing the case.
   EOT
   type = map(object({
     device_name     = string
@@ -72,6 +73,7 @@ variable "cases" {
     intake_mode     = optional(string, "copy")
     hash_evidence   = optional(bool, true)
     final_snapshot  = optional(bool, true)
+    protect_volume  = optional(bool, true)
   }))
   default = {}
 
