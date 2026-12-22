@@ -33,7 +33,8 @@ module "workstation" {
 }
 
 # One case per entry in var.cases. Add an entry to open a case, remove it to
-# close the case: the volume is snapshotted, then detached and deleted.
+# close the case: the volume is snapshotted, then detached and deleted. A
+# protected case must have protect_volume = false applied first.
 module "case" {
   source   = "../../modules/case"
   for_each = var.cases
@@ -43,6 +44,7 @@ module "case" {
   device_name    = each.value.device_name
   volume_size_gb = each.value.volume_size_gb
   final_snapshot = each.value.final_snapshot
+  protect_volume = each.value.protect_volume
 
   bucket_name     = var.create_bucket ? module.evidence_bucket[0].bucket_name : var.evidence_bucket
   evidence_prefix = each.value.evidence_prefix

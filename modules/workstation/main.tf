@@ -118,10 +118,12 @@ resource "aws_instance" "this" {
     volume_size = var.root_volume_size_gb
     encrypted   = true
     kms_key_id  = var.kms_key_arn
+    tags        = local.tags
   }
 
-  tags        = merge(local.tags, { Name = var.name })
-  volume_tags = local.tags
+  # Tags only the root volume. volume_tags would also overwrite the tags of
+  # every case volume attached to the instance.
+  tags = merge(local.tags, { Name = var.name })
 
   # First-boot setup runs only on a new instance. Ignoring later changes
   # keeps Terraform from stopping and starting a workstation mid-case.

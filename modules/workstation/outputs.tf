@@ -31,8 +31,10 @@ output "security_group_id" {
 output "workstation" {
   description = "The values a case module needs, as one object."
   value = {
-    instance_id       = aws_instance.this.id
-    availability_zone = aws_instance.this.availability_zone
+    instance_id = aws_instance.this.id
+    # From the subnet, not the instance: it is known at plan time and stays
+    # the same when the instance is replaced, so case volumes are kept
+    availability_zone = data.aws_subnet.selected.availability_zone
     role_name         = aws_iam_role.this.name
     analyst_user      = var.analyst_user
   }
