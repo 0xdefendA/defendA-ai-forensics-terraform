@@ -296,6 +296,17 @@ Copy the case documents to the case's reports prefix in S3:
 aws s3 sync /srv/dfai/cases/<case>/docs s3://<bucket>/<case>/reports/
 ```
 
+Archive the agents' conversations with the reports. They are the full record of what each agent did, including sub-agents, and dfai keeps them outside the case directory. Run the export from `/srv/dfai`, where dfai was started:
+
+```bash
+cd /srv/dfai
+dfai conversation export --case <case> --html /tmp/<case>-session
+aws s3 sync /tmp/<case>-session s3://<bucket>/<case>/reports/session/
+rm -rf /tmp/<case>-session
+```
+
+The folder has one JSON and one HTML file per conversation, and `manifest.json` with each file's SHA-256 hash and the conversation that started each sub-agent. The workstation may write only below the case's reports prefix, so the conversations go to `reports/session/`. The export goes to `/tmp` so that agents still working on the case do not find it under `cases/`. It needs a dfai release that has `conversation export`.
+
 ## 10. Pause and close
 
 **Pause between sessions.** Stop the instance to stop compute charges. Case volumes stay attached and keep their data:
