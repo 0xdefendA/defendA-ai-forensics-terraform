@@ -44,7 +44,8 @@ The agents use this layout below the directory where `dfai` runs, which is `/srv
 | Path | Contents |
 |---|---|
 | `cases/<case>/images/` | Source evidence. The agents treat it as read-only. |
-| `cases/<case>/docs/case_report.md` | The case report, with a UTC timeline mapped to MITRE ATT&CK |
+| `cases/<case>/docs/case_report.md` | The case report, with a UTC timeline mapped to MITRE ATT&CK, written for readers outside the investigation |
+| `cases/<case>/docs/case_status.md` | The lead's working record: current state, leads and their status, reviews and objections, and report corrections |
 | `cases/<case>/docs/shared_facts.md` | Facts shared by all agents |
 | `cases/<case>/docs/missions/` | Mission cards and their audit trails |
 | `cases/<case>/scratch/` | Extracted and parsed data, and `iocs.jsonl` with one indicator per line |
