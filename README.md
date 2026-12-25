@@ -106,10 +106,12 @@ Run `dfai` from `/srv/dfai`, because the agents look for `cases/` below the work
 
   Instance types from the Nitro generation, such as the default `r7i.2xlarge`, suit forensic work best. Older Xen types such as `t2` work too, but burstable types slow down once their CPU credits run out.
 - **Grow a case volume:** raise its `volume_size_gb` and apply, then run `sudo xfs_growfs /srv/dfai/cases/<case>` on the workstation.
-- **Export reports:** copy case documents to the reports prefix:
+- **Export reports:** copy case documents to the reports prefix, and the agents' conversations below it:
 
   ```bash
   aws s3 sync /srv/dfai/cases/<case>/docs s3://<bucket>/<case>/reports/
+  cd /srv/dfai && dfai conversation export --case <case> --html /tmp/<case>-session
+  aws s3 sync /tmp/<case>-session s3://<bucket>/<case>/reports/session/
   ```
 
 ## Testing
