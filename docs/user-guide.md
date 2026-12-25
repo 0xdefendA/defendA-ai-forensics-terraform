@@ -257,12 +257,12 @@ What happens next:
    - `data-analyst` runs SQL over those tables.
 
    Each mission has a tool-call budget, and each agent writes an audit file listing every command and query it ran.
-4. **Review.** Before the lead presents a key conclusion as final, such as who did it or how they got in, it asks `case-reviewer` to test it against the evidence. The lead must answer every objection the reviewer raises, either with another mission or with the evidence that rules it out.
+4. **Review.** Before the lead presents a key conclusion as final, such as who did it or how they got in, it asks `case-reviewer` to test it against the evidence. The lead must answer every objection the reviewer raises, either with another mission or with the evidence that rules it out. It records each objection and its answer in `docs/case_status.md`.
 
-The lead updates `docs/case_report.md` after every mission. Watch it from a second tmux window:
+The lead updates `docs/case_report.md` and `docs/case_status.md` after every mission. `case_status.md` starts with what the lead is waiting on, and lists the leads and their status. Watch either one from a second tmux window:
 
 ```bash
-less +F cases/<case>/docs/case_report.md
+less +F cases/<case>/docs/case_status.md
 ```
 
 ### Adding evidence during a case
@@ -282,10 +282,11 @@ The agents' conclusions are a starting point for your own analysis, not a findin
 
 | File | Use it to |
 |---|---|
-| `docs/case_report.md` | Read the summary, the UTC timeline and the findings |
+| `docs/case_report.md` | Read the summary, the UTC timeline and the findings. Mission references such as `M12` point to `docs/missions/012-mission-*.md` |
+| `docs/case_status.md` | See which leads were followed and their status, each review with its objections, and what report reviews corrected |
 | `docs/missions/*.md` | See each mission's task, findings and the confidence for each |
 | `docs/missions/*-audit.md` | Repeat a finding: every command and query, in order |
-| `docs/missions/*case-reviewer*.md` | See the objections to the conclusions and how they were resolved |
+| `docs/missions/*case-reviewer*.md` | Read each review in full |
 | `docs/shared_facts.md` | See the indicators, accounts and data tables the agents recorded |
 | `scratch/iocs.jsonl` | Load the indicators of compromise, one per line |
 | `docs/evidence_*` | Show chain of custody for the evidence |
