@@ -115,7 +115,111 @@ cat cases/<case>/docs/evidence_intake.md
 
 Start `tmux` before anything long-running. Session Manager ends idle sessions after 60 minutes by default, and an investigation can run longer than that. If you are disconnected, reconnect and run `tmux attach`.
 
-## 7. Configure dfai
+## 7. Process the evidence
+
+Before you start dfai, process the evidence into Parquet tables with the `dfai-triage` and `dfai-pcap2parquet` commands. The agents query these tables directly. If you skip this step, the first missions run the same processing, and you pay for the agents' tokens while they wait.
+
+Processing a large disk or memory image can take an hour or more. Run it in a tmux window, and configure dfai (step 8) in another window while it runs.
+
+### The case layout
+
+Each case directory has these subdirectories:
+
+| Path | Contents |
+|---|---|
+| `cases/<case>/images/` | The source evidence, as copied in from S3. Nothing writes to it. |
+| `cases/<case>/mounts/` | Disk images mounted read-only, one directory per image |
+| `cases/<case>/scratch/` | Processed data. Each piece of evidence gets its own directory, with the Parquet tables in a `parquet/` directory below it. |
+| `cases/<case>/docs/` | The chain-of-custody records, and the case report, case status, shared facts and mission cards the agents write |
+
+Evidence can sit in subdirectories of `images/`, and the `mounts/` and `scratch/` directories mirror that path. For example, `images/memory/web01.raw` is processed into `scratch/memory/web01.raw/parquet/`.
+
+Run the commands below from `/srv/dfai`, as the agents do.
+
+### Disk images
+
+Disk images, such as `.E01`, `.dd`, `.raw` and `.vmdk` files, must be mounted before triage. Mount every disk image in the case:
+
+```bash
+dfai-mount-evidence --case <case> --all
+```
+
+Then run triage on one image, or on every mounted image and memory image with `--all`:
+
+```bash
+dfai-triage --case <case> --evidence laptop-0042.E01
+```
+
+Triage detects the operating system and writes these tables to `scratch/<image>/parquet/`:
+
+| Table | Contents |
+|---|---|
+| `fs_timeline.parquet` | The file system timeline, from fls and mactime. Every operating system. |
+| `artifacts_timeline.parquet` | A plaso timeline of the registry, event logs and other Windows artifacts. Windows only. |
+| `browser_history.parquet` | Browser history, from Dissect. Windows only. |
+
+For Linux images, triage also copies `/etc/passwd`, `/etc/shadow`, `/etc/group`, `auth.log` and `syslog` to `scratch/<image>/linux/`.
+
+### Memory images
+
+Memory images are read from `images/` and are not mounted. Triage treats a file as a memory image when its path contains `memory`, such as `images/memory/web01.raw` or `web01-memory.raw`, or when it ends in `.mem`, `.vmem` or `.lime`. Keep memory images in an `images/memory/` directory so they are not mistaken for disk images.
+
+```bash
+dfai-triage --case <case> --evidence memory/
+```
+
+Triage runs MemProcFS forensic analysis and writes its timeline and artifact tables, named `memory_<name>.parquet`, to `scratch/<image>/parquet/`. If MemProcFS fails, it runs Volatility 3 instead, which writes the process list, network connections and a timeline.
+
+### Log exports
+
+Triage converts JSON log exports from SIEMs and cloud services, such as `.ndjson.gz`, `.json`, `.jsonl` and `.ndjson` files, gzipped or not. Give a directory or file under `images/`:
+
+```bash
+dfai-triage --case <case> --logs logs/azure/
+```
+
+Leave out the path to convert every log export in `images/`. Files in the same directory whose names differ only by a date or a sequence number become one table: `cloudtrail-2026-12-01.ndjson.gz`, `cloudtrail-2026-12-02.ndjson.gz` and so on become `cloudtrail.parquet`. Each row keeps the name of the file it came from in the `_export_file` column. The tables go to `scratch/<directory under images>/parquet/`, so `images/logs/azure/` becomes `scratch/logs/azure/parquet/`.
+
+### Packet captures
+
+`dfai-triage` does not process packet captures. Convert each one with `dfai-pcap2parquet`, writing to the path the agents expect:
+
+```bash
+mkdir -p cases/<case>/scratch/nitroba.pcap/parquet
+dfai-pcap2parquet --pcap cases/<case>/images/nitroba.pcap \
+  --output cases/<case>/scratch/nitroba.pcap/parquet/packets.parquet
+```
+
+`packets.parquet` has one row per packet: the time, addresses, ports, protocol, length and a summary. The summary holds the HTTP request line and host, the DNS query and answers, or the server name from a TLS handshake. The agents use `tshark` on the capture itself for anything more, such as following a stream or extracting files.
+
+### Everything at once
+
+For a case with several kinds of evidence, mount the disk images, run triage on everything, then convert any packet captures:
+
+```bash
+dfai-mount-evidence --case <case> --all
+dfai-triage --case <case> --all
+```
+
+`--all` processes every mounted disk image, every memory image and every log export in `images/`. It also converts ZIPs of process memory collected by Velociraptor.
+
+Triage runs in the foreground and shows its progress as it goes. To run it in the background instead, add `--background`. The output then goes to `scratch/triage.log`, which you can follow with:
+
+```bash
+tail -f cases/<case>/scratch/triage.log
+```
+
+### Check the output
+
+List the tables triage created:
+
+```bash
+find cases/<case>/scratch -name '*.parquet' -size +0
+```
+
+If an image has no tables, look for lines starting with `[-]` in the triage output, or in `scratch/triage.log` for a background run.
+
+## 8. Configure dfai
 
 Do this once per workstation. The settings are kept in `~/.dfai` on the instance's root volume.
 
@@ -230,7 +334,7 @@ dfai agent export forensic-investigator -o ~/.dfai/agents/forensic-investigator.
 
 Keep the parts of a new agent's prompt that the other agents rely on: following the `shared-facts-sop` and `delegating-mission-cards-sop` skills, staying within the mission's tool-call budget, and writing results to its mission card and audit file.
 
-## 8. Run the investigation
+## 9. Run the investigation
 
 Start dfai from `/srv/dfai`, because the agents look for `cases/` below the working directory:
 
@@ -244,9 +348,13 @@ A session starts with the case lead. Give it the case name, what happened, what 
 ```text
 Investigate case acme-bec. The finance team reports a wire transfer
 requested by email that the CFO says she never sent. The background
-is in cases/acme-bec/images/briefing.md. Find out how the mailbox was
-accessed, by whom, and what else the attacker did.
+is in cases/acme-bec/images/briefing.md. The evidence has been processed
+with dfai-triage and the Parquet tables are in cases/acme-bec/scratch/.
+Find out how the mailbox was accessed, by whom, and what else the
+attacker did.
 ```
+
+Tell the lead that the evidence is already processed. Otherwise its first missions may process it again.
 
 What happens next:
 
@@ -274,9 +382,9 @@ aws s3 cp new-image.E01 s3://<bucket>/<case>/evidence/
 aws ssm send-command --region <region> --document-name dfai-case-<case>-setup --instance-ids <instance_id>
 ```
 
-Only new objects are copied, as the next batch. Tell the case lead about the new evidence, or ask it to read `docs/evidence_intake.md`.
+Only new objects are copied, as the next batch. On the workstation, process the new files as in step 7, naming them with `--evidence` or `--logs`. Then tell the case lead about the new evidence and where its tables are, or ask it to read `docs/evidence_intake.md`.
 
-## 9. Review the results
+## 10. Review the results
 
 The agents' conclusions are a starting point for your own analysis, not a finding you can rely on unchecked. Before you rely on one, check it against the evidence.
 
@@ -308,7 +416,7 @@ rm -rf /tmp/<case>-session
 
 The folder has one JSON and one HTML file per conversation, and `manifest.json` with each file's SHA-256 hash and the conversation that started each sub-agent. The workstation may write only below the case's reports prefix, so the conversations go to `reports/session/`. The export goes to `/tmp` so that agents still working on the case do not find it under `cases/`. It needs a dfai release that has `conversation export`.
 
-## 10. Pause and close
+## 11. Pause and close
 
 **Pause between sessions.** Stop the instance to stop compute charges. Case volumes stay attached and keep their data:
 
@@ -357,8 +465,9 @@ Terraform unmounts the volume, takes a final snapshot unless `final_snapshot = f
 | Symptom | What to do |
 |---|---|
 | A tool fails with a "permission" error on a readable file | AppArmor may have blocked it. Run `sudo dmesg \| grep 'apparmor="DENIED"'`, and see the AppArmor section of the README. |
-| Repeated rate-limit retries | Lower the context size and slow retries, as in step 7. Give a fast agent its own provider or model. |
+| Repeated rate-limit retries | Lower the context size and slow retries, as in step 8. Give a fast agent its own provider or model. |
 | The session disconnected | Reconnect and run `tmux attach`. If dfai was not in tmux, start it again; the case files on disk keep the progress so far. |
 | An agent's mission came back `[partially_completed]` | Read the mission card for what failed. The lead usually sends a follow-up mission; you can ask it to. |
 | Stray characters such as `11;rgb:0000/0000/0000` at the prompt | The terminal answered a color query late. Set `DFAI_THEME=dark` or upgrade dfai, which no longer asks by default. |
+| An image has no Parquet tables after triage | Look for lines starting with `[-]` in the triage output, or in `scratch/triage.log` for a background run. A disk image must be mounted with `dfai-mount-evidence` first. A memory image needs `memory` in its path or a `.mem`, `.vmem` or `.lime` extension. |
 | The case directory is empty after a restart | Case volumes mount again at boot. If one did not, run the case's intake command from `terraform output cases`. It mounts the volume again and takes in no files twice. |
