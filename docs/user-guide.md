@@ -162,8 +162,9 @@ Triage detects the operating system and writes these tables to `scratch/<image>/
 | `prefetch`, `lnk`, `jumplists`, `shellbags`, `mru`, `userassist`, `shimcache` | Program execution and file and folder access, one table each. Windows only. |
 | `amcache_files`, `amcache_programs`, `amcache_application_files`, `amcache_applications` | Amcache entries. Which ones have rows depends on the Windows version. Windows only. |
 | `usb`, `runkeys`, `services`, `scheduled_tasks`, `browser_history` | USB devices, persistence and browser history, one table each. Windows only. |
+| `linux_auth_log`, `linux_journal`, `linux_syslog`, `linux_audit`, `linux_wtmp`, `linux_btmp`, `linux_lastlog`, `linux_shell_history`, `linux_cron`, `linux_services`, `linux_ssh_authorized_keys`, `linux_ssh_known_hosts`, `linux_packages`, `linux_users` | Logs, logins, commands, persistence, SSH keys, package history and accounts, one table each. Linux only. |
 
-The Windows tables other than `artifacts_timeline` and the registry tables come from Dissect. A table can be missing or have no rows when the image has nothing for it. The summary at the end of triage says which.
+The Windows tables other than `artifacts_timeline` and the registry tables, and the Linux tables, come from Dissect. A table can be missing or have no rows when the image has nothing for it. The summary at the end of triage says which.
 
 For Linux images, triage also copies `/etc/passwd`, `/etc/shadow`, `/etc/group`, `auth.log` and `syslog` to `scratch/<image>/linux/`.
 
