@@ -73,6 +73,36 @@ aws s3 cp --recursive ./laptop-0042/ s3://<bucket>/<case>/evidence/
 
 Include case material the agents should read, such as a scenario description or a list of the people involved. Plain text or Markdown works best.
 
+### EC2 instances
+
+To collect a running EC2 instance, capture memory first, since a snapshot does not include it and a reboot loses it. Then snapshot the disks.
+
+1. **Memory.** On the instance, capture memory with [AVML](https://github.com/microsoft/avml) and upload it to the evidence prefix. Put `memory` in the file name so triage treats it as a memory image:
+
+   ```bash
+   sudo ./avml web01-memory.lime
+   aws s3 cp web01-memory.lime s3://<bucket>/<case>/evidence/memory/
+   ```
+
+2. **Disks.** In the account that owns the instance, snapshot each volume:
+
+   ```bash
+   aws ec2 create-snapshot --volume-id vol-0123456789abcdef0 --description "<case> web01 root"
+   ```
+
+   If the workstation is in a different account, share the snapshot with that account. A snapshot encrypted with the default EBS key cannot be shared. Copy it with a customer managed key first, and let the other account use the key.
+
+3. **Download.** Download each snapshot as a raw disk image with `coldsnap`, which reads the snapshot directly with no volume to attach. It is installed on the workstation, and also builds on macOS and Linux with `cargo install coldsnap`. It needs credentials that can read the snapshot (`ebs:ListSnapshotBlocks` and `ebs:GetSnapshotBlock`), which the workstation's own role does not have. Then upload the image to the evidence prefix like any other evidence:
+
+   ```bash
+   coldsnap download snap-0123456789abcdef0 web01-root.raw
+   aws s3 cp web01-root.raw s3://<bucket>/<case>/evidence/
+   ```
+
+   The image is the full size of the volume. If you download it on the workstation, put it in `scratch/`, since `images/` is read-only, and delete it once it is uploaded. Size the case volume for both copies (step 5). Uploading the image means the case setup records its hash and its intake batch like any other evidence. For a case that is already open, run the intake command as in "Adding evidence during a case" (step 9).
+
+Amazon Linux and RHEL instances use XFS, and some use LVM. `dfai-mount-evidence` has not been tested on these images yet. If an image does not mount, see Troubleshooting.
+
 ## 5. Open the case
 
 Add the case to `cases` in `terraform.tfvars`:
@@ -336,7 +366,15 @@ Keep the parts of a new agent's prompt that the other agents rely on: following 
 
 ## 9. Run the investigation
 
-Start dfai from `/srv/dfai`, because the agents look for `cases/` below the working directory:
+Start dfai with `dfai-case-session`:
+
+```bash
+dfai-case-session <case>
+```
+
+This opens a tmux session with dfai on the left and the case report on the right. The report pane shows `docs/case_report.md` in [leaf](https://github.com/RivoLink/leaf), a terminal Markdown viewer, and updates it as the lead edits it. Until the lead writes the report, the pane says it is waiting. Detach with `Ctrl-b d`, and run `dfai-case-session <case>` again to come back.
+
+To start dfai without the session, run it from `/srv/dfai`, because the agents look for `cases/` below the working directory:
 
 ```bash
 cd /srv/dfai
@@ -367,10 +405,10 @@ What happens next:
    Each mission has a tool-call budget, and each agent writes an audit file listing every command and query it ran.
 4. **Review.** Before the lead presents a key conclusion as final, such as who did it or how they got in, it asks `case-reviewer` to test it against the evidence. The lead must answer every objection the reviewer raises, either with another mission or with the evidence that rules it out. It records each objection and its answer in `docs/case_status.md`.
 
-The lead updates `docs/case_report.md` and `docs/case_status.md` after every mission. `case_status.md` starts with what the lead is waiting on, and lists the leads and their status. Watch either one from a second tmux window:
+The lead updates `docs/case_report.md` and `docs/case_status.md` after every mission. `case_status.md` starts with what the lead is waiting on, and lists the leads and their status. To watch it as well, open another tmux window and run:
 
 ```bash
-less +F cases/<case>/docs/case_status.md
+leaf --watch cases/<case>/docs/case_status.md
 ```
 
 ### Adding evidence during a case
@@ -471,4 +509,5 @@ Terraform unmounts the volume, takes a final snapshot unless `final_snapshot = f
 | Stray characters such as `11;rgb:0000/0000/0000` at the prompt | The terminal answered a color query late. Set `DFAI_THEME=dark` or upgrade dfai, which no longer asks by default. |
 | An image has no Parquet tables after triage | Look for lines starting with `[-]` in the triage output, or in `scratch/triage.log` for a background run. A disk image must be mounted with `dfai-mount-evidence` first. A memory image needs `memory` in its path or a `.mem`, `.vmem` or `.lime` extension. |
 | A Windows table is marked `timed out` in the triage summary | Each Windows table built with Dissect may take 30 minutes, which a large image can need more than. Run triage again on that image with a longer limit, for example `dfai-triage --case <case> --evidence <image> --dissect-timeout 120`, or `--dissect-timeout 0` for no limit. |
+| An EC2 disk image does not mount | Run `dfai-mount-evidence` again and read its output. Many Linux instances use XFS or LVM. If the image still does not mount, Dissect can read it without a mount: run `target-info cases/<case>/images/<image>` to check. |
 | The case directory is empty after a restart | Case volumes mount again at boot. If one did not, run the case's intake command from `terraform output cases`. It mounts the volume again and takes in no files twice. |
