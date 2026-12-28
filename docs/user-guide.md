@@ -150,13 +150,20 @@ Then run triage on one image, or on every mounted image and memory image with `-
 dfai-triage --case <case> --evidence laptop-0042.E01
 ```
 
-Triage detects the operating system and writes these tables to `scratch/<image>/parquet/`:
+Triage detects the operating system and writes these tables to `scratch/<image>/parquet/`, one `.parquet` file each:
 
 | Table | Contents |
 |---|---|
-| `fs_timeline.parquet` | The file system timeline, from fls and mactime. Every operating system. |
-| `artifacts_timeline.parquet` | A plaso timeline of the registry, event logs and other Windows artifacts. Windows only. |
-| `browser_history.parquet` | Browser history, from Dissect. Windows only. |
+| `timeline` | One row per timestamp from every other table, sorted by time, so file system, registry, event log, execution, USB, browser and memory activity can be read in one time order. Built last. Every operating system. |
+| `fs_timeline` | The file system timeline, from fls and mactime. Every operating system. |
+| `artifacts_timeline` | A plaso timeline of the registry, event logs and other Windows artifacts. Windows only. |
+| `windows_event_logs` | Every event log record. Windows only. |
+| `registry_keys`, `registry_values` | Every key and value of the system hives, each user's hives and Amcache. Windows only. |
+| `prefetch`, `lnk`, `jumplists`, `shellbags`, `mru`, `userassist`, `shimcache` | Program execution and file and folder access, one table each. Windows only. |
+| `amcache_files`, `amcache_programs`, `amcache_application_files`, `amcache_applications` | Amcache entries. Which ones have rows depends on the Windows version. Windows only. |
+| `usb`, `runkeys`, `services`, `scheduled_tasks`, `browser_history` | USB devices, persistence and browser history, one table each. Windows only. |
+
+The Windows tables other than `artifacts_timeline` and the registry tables come from Dissect. A table can be missing or have no rows when the image has nothing for it. The summary at the end of triage says which.
 
 For Linux images, triage also copies `/etc/passwd`, `/etc/shadow`, `/etc/group`, `auth.log` and `syslog` to `scratch/<image>/linux/`.
 
