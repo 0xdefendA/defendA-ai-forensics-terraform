@@ -168,6 +168,19 @@ The Windows tables other than `artifacts_timeline` and the registry tables, and 
 
 For Linux images, triage also copies `/etc/passwd`, `/etc/shadow`, `/etc/group`, `auth.log` and `syslog` to `scratch/<image>/linux/`.
 
+### Velociraptor collections
+
+A Velociraptor offline collection ZIP, such as one from a `Windows.Triage.Targets` collector, goes in `images/` like an image. `dfai-mount-evidence` extracts it read-only to `collections/<zip name>/` and links the collected drive in as a mounted file system, so the same two commands process it:
+
+```bash
+dfai-mount-evidence --case <case> --all
+dfai-triage --case <case> --evidence pc01-collection.zip
+```
+
+Triage builds the same Windows tables as for a disk image, except the file system timeline, which needs a disk image. When the collection saved the `$MFT` and USN journal, they become the `mft` and `usn_journal` tables, with the original file times. Triage also writes `scratch/<zip name>/collection_notes.md`, with the host, its time zone, when the collection ran, what it collected and what the collector could not collect, and turns the collection's results and logs into tables.
+
+An encrypted collection must be decrypted with Velociraptor first. Extracting needs free disk space for the whole collection.
+
 ### Memory images
 
 Memory images are read from `images/` and are not mounted. Triage treats a file as a memory image when its path contains `memory`, such as `images/memory/web01.raw` or `web01-memory.raw`, or when it ends in `.mem`, `.vmem` or `.lime`. Keep memory images in an `images/memory/` directory so they are not mistaken for disk images.
@@ -209,7 +222,7 @@ dfai-mount-evidence --case <case> --all
 dfai-triage --case <case> --all
 ```
 
-`--all` processes every mounted disk image, every memory image and every log export in `images/`. It also converts ZIPs of process memory collected by Velociraptor.
+`--all` processes every mounted disk image and Velociraptor collection, every memory image and every log export in `images/`. It also converts ZIPs of process memory collected by Velociraptor.
 
 Triage runs in the foreground and shows its progress as it goes. To run it in the background instead, add `--background`. The output then goes to `scratch/triage.log`, which you can follow with:
 
