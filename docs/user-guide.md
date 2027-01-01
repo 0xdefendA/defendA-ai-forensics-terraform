@@ -220,12 +220,12 @@ Leave out the path to convert every log export in `images/`. Files in the same d
 
 ### Packet captures
 
-`dfai-triage` does not process packet captures. Convert each one with `dfai-pcap2parquet`, writing to the path the agents expect:
+`dfai-triage` does not automatically process packet captures. Convert each one with `dfai-pcap2parquet`, writing to the path the agents expect:
 
 ```bash
-mkdir -p cases/<case>/scratch/nitroba.pcap/parquet
-dfai-pcap2parquet --pcap cases/<case>/images/nitroba.pcap \
-  --output cases/<case>/scratch/nitroba.pcap/parquet/packets.parquet
+mkdir -p cases/<case>/scratch/<filename>.pcap/parquet
+dfai-pcap2parquet --pcap cases/<case>/images/<filename>.pcap \
+  --output cases/<case>/scratch/<filename>.pcap/parquet/packets.parquet
 ```
 
 `packets.parquet` has one row per packet: the time, addresses, ports, protocol, length and a summary. The summary holds the HTTP request line and host, the DNS query and answers, or the server name from a TLS handshake. The agents use `tshark` on the capture itself for anything more, such as following a stream or extracting files.
