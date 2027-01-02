@@ -136,7 +136,9 @@ eval "$(terraform output -raw connect)"
 
 This opens a bash login shell as the analyst user in `/srv/dfai` through Session Manager. No SSH keys or inbound ports are involved.
 
-The command starts with `stty -onlcr` and ends with `stty onlcr`. The Session Manager plugin leaves your terminal adding a carriage return to each line feed, which leaves old text on the screen in tmux panes. The first command turns that off for the session, and the last turns it back on. If you connect another way, run the same two commands around `aws ssm start-session`.
+The command starts with `stty -onlcr` and ends with `stty onlcr`. The Session Manager plugin leaves your terminal adding a carriage return to each line feed, which leaves old text on the screen in tmux panes. The first command turns that off for the session, and the last turns it back on. If you connect another way from macOS or Linux, run the same two commands around `aws ssm start-session`.
+
+On Windows, PowerShell has no `stty` or `eval`. Run the command from `terraform output connect_windows` instead, which is the same session without the `stty` commands. `dfai-case-session` checks the terminal before it opens tmux. If it warns that the terminal adds a carriage return to each line feed, connect from WSL, where the macOS and Linux command works.
 
 Check that the evidence arrived:
 
@@ -514,7 +516,7 @@ Terraform unmounts the volume, takes a final snapshot unless `final_snapshot = f
 |---|---|
 | A tool fails with a "permission" error on a readable file | AppArmor may have blocked it. Run `sudo dmesg \| grep 'apparmor="DENIED"'`, and see the AppArmor section of the README. |
 | Repeated rate-limit retries | Lower the context size and slow retries, as in step 8. Give a fast agent its own provider or model. |
-| Old text stays on the screen in tmux, or a pane looks scrambled until you press Ctrl-L | The terminal is adding a carriage return to each line feed. Reconnect with the command from `terraform output connect`, which turns that off with `stty -onlcr`. |
+| Old text stays on the screen in tmux, or a pane looks scrambled until you press Ctrl-L | The terminal is adding a carriage return to each line feed. On macOS or Linux, reconnect with the command from `terraform output connect`, which turns that off with `stty -onlcr`. On Windows, connect from WSL. |
 | The session disconnected | Reconnect and run `tmux attach`. If dfai was not in tmux, start it again; the case files on disk keep the progress so far. |
 | An agent's mission came back `[partially_completed]` | Read the mission card for what failed. The lead usually sends a follow-up mission; you can ask it to. |
 | Stray characters such as `11;rgb:0000/0000/0000` at the prompt | The terminal answered a color query late. Set `DFAI_THEME=dark` or upgrade dfai, which no longer asks by default. |
