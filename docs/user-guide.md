@@ -220,26 +220,24 @@ Leave out the path to convert every log export in `images/`. Files in the same d
 
 ### Packet captures
 
-`dfai-triage` does not automatically process packet captures. Convert each one with `dfai-pcap2parquet`, writing to the path the agents expect:
+`dfai-triage` converts each packet capture in `images/` (`.pcap`, `.pcapng` or `.cap`) to `scratch/<filename>/parquet/packets.parquet`, with `--all` or when you name the capture:
 
 ```bash
-mkdir -p cases/<case>/scratch/<filename>.pcap/parquet
-dfai-pcap2parquet --pcap cases/<case>/images/<filename>.pcap \
-  --output cases/<case>/scratch/<filename>.pcap/parquet/packets.parquet
+dfai-triage --case <case> --evidence <filename>.pcap
 ```
 
-`packets.parquet` has one row per packet: the time, addresses, ports, protocol, length and a summary. The summary holds the HTTP request line and host, the DNS query and answers, or the server name from a TLS handshake. The agents use `tshark` on the capture itself for anything more, such as following a stream or extracting files.
+`packets.parquet` has one row per packet: the time, addresses, ports, protocol, length and a summary. The summary holds the HTTP request line and host, the DNS query and answers, or the server name from a TLS handshake. The packets that mark an event, such as DNS queries, HTTP requests and TCP connection starts, also go to the capture's `timeline.parquet`, so they sit in time order with the other evidence. The agents use `tshark` on the capture itself for anything more, such as following a stream or extracting files.
 
 ### Everything at once
 
-For a case with several kinds of evidence, mount the disk images, run triage on everything, then convert any packet captures:
+For a case with several kinds of evidence, mount the disk images, then run triage on everything:
 
 ```bash
 dfai-mount-evidence --case <case> --all
 dfai-triage --case <case> --all
 ```
 
-`--all` processes every mounted disk image, every memory image and every log export in `images/`. It also converts ZIPs of process memory collected by Velociraptor.
+`--all` processes every mounted disk image, every memory image and every log export in `images/`. It also converts ZIPs of process memory collected by Velociraptor, and packet captures.
 
 Triage runs in the foreground and shows its progress as it goes. To run it in the background instead, add `--background`. The output then goes to `scratch/triage.log`, which you can follow with:
 
