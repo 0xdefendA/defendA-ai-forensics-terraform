@@ -57,12 +57,12 @@ The workstation role can read the case's evidence prefix and write to its report
 5. Connect with Session Manager. No SSH keys or inbound ports are needed:
 
    ```bash
-   aws ssm start-session --target <instance_id> --document-name dfai-workstation-shell
+   stty -onlcr; aws ssm start-session --target <instance_id> --document-name dfai-workstation-shell; stty onlcr
    dfai provider login
    dfai
    ```
 
-   `terraform output connect` prints this command. The `dfai-workstation-shell` document opens a bash login shell as the analyst user in `/srv/dfai`, with history and tab completion. Without `--document-name`, Session Manager opens `sh` as `ssm-user`.
+   `eval "$(terraform output -raw connect)"` runs this command. The `stty` commands matter for tmux: the Session Manager plugin leaves your terminal adding a carriage return to each line feed, which leaves old text in tmux panes. `stty -onlcr` turns that off for the session, and `stty onlcr` turns it back on after. This applies to macOS and Linux, including WSL. Windows PowerShell has no `stty`: connect with the command from `terraform output connect_windows`. If `dfai-case-session` then warns that the terminal adds carriage returns, connect from WSL instead. The `dfai-workstation-shell` document opens a bash login shell as the analyst user in `/srv/dfai`, with history and tab completion. Without `--document-name`, Session Manager opens `sh` as `ssm-user`.
 
 Run `dfai` from `/srv/dfai`, because the agents look for `cases/` below the working directory. Run long investigations inside `tmux`, so they keep running if the session disconnects or times out.
 
